@@ -28,6 +28,7 @@ function RulePicker({ value, available, language, onChange, close }: Props & { c
   const examples: Record<string, string> = python ? {
     choice: 'return a if a > b else b',
     guards: 'if (x > 0) and (y > 0):',
+    combine: 'if (x < 0) or (y < 0):',
     boolean: 'return bool(x > 0)',
   } : {}
   return <dialog ref={dialog} className="cs-dialog cs-rules" aria-labelledby="cs-rule-title" onClose={close}

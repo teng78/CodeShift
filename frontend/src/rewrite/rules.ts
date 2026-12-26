@@ -11,6 +11,7 @@ export const rules: Rule[] = [
   { id: 'repeat', title: '压缩重复拼接', detail: '使用 Verilog 的重复拼接运算符。', example: '{s, s, s, s} → {4{s}}' },
   { id: 'choice', title: '合并条件返回', detail: '两个分支各返回一个值时，改用条件表达式。', example: 'return a > b ? a : b', deep: true },
   { id: 'guards', title: '合并嵌套判断', detail: '按原顺序判断两个条件，减少一层嵌套。', example: 'if ((x > 0) && (y > 0))', deep: true },
+  { id: 'combine', title: '合并同结果分支', detail: '相邻两个判断都返回同一值时合并，仍按原顺序短路判断。', example: 'if ((x < 0) || (y < 0))', deep: true },
   { id: 'collect', title: '生成列表推导式', detail: '将创建空列表、逐项追加并返回的简单循环合并。', example: 'return [i * i for i in range(n)]', deep: true },
 ]
 

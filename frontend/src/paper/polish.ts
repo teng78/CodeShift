@@ -1,3 +1,5 @@
+import { withVersions } from '../local/revision'
+import { restore } from '../local/shield'
 import type { Change, Options } from '../lab/style'
 
 export const paperDefaults: Options = {
@@ -16,6 +18,8 @@ export const examplePaper = [
   '这一结果可能在一定程度上表明，增设出入口与通行时间缩短有关。',
   '本文并不试图解释所有街区的出行差异。样本仅覆盖工作日，不能据此推断周末的通行情况。',
   '两项指标的相关性充分证明了改造是通行时间缩短的唯一原因。',
+  '本文采用问卷调查法，对居民在街区内的出行习惯进行了分析。',
+  '本文采用访谈法，对居民在街区内的出行习惯进行了分析。',
 ].join('\n')
 
 // Adapted from anti-defensive-writing and Academic-Humanizer. Run only on
@@ -106,7 +110,7 @@ export function polishPaper(
     if (/[\u3400-\u9fff]{2}[^。！？\n]{88,}/u.test(masked))
       notes.add('这句话较长。可以把研究条件、发现与解释分开写，并确认限定语仍对应原结论。')
   }
-  let index = 0
-  const after = draft.replace(/[\uE000\uE001]/gu, () => spans[index++])
-  return { before, after, people: 0, reasons: [...reasons], notes: [...notes] }
+  const after = restore(draft, spans)
+  const change = { before, after, people: 0, reasons: [...reasons], notes: [...notes] }
+  return withVersions(change, draft, spans, options, glyphs)
 }

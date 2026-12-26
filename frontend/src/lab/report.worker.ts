@@ -1,4 +1,5 @@
 import type { Job } from './client'
+import { rewriteText } from '../humanities/text'
 import { rewriteTex } from './tex'
 import { extractPdfText, rewritePdf } from './pdf'
 import { init } from '@embedpdf/pdfium'
@@ -27,7 +28,7 @@ self.onmessage = async ({ data }: MessageEvent<Job | { action: 'text'; file: Fil
     const { options, excluded } = data
     const result = /\.pdf$/i.test(file.name)
       ? rewritePdf(await engine(), bytes, options, excluded)
-      : rewriteTex(bytes, options, excluded)
+      : /\.txt$/i.test(file.name) ? rewriteText(bytes, options, excluded) : rewriteTex(bytes, options, excluded)
     self.postMessage(result, { transfer: [result.bytes.buffer] })
   } catch (err) {
     self.postMessage({ error: err instanceof Error && /[\u3400-\u9fff]/.test(err.message)

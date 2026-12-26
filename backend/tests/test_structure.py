@@ -31,6 +31,65 @@ def send(api, name, source, rules="all", **kwargs):
     return response
 
 
+@pytest.mark.parametrize(
+    ("ext", "source", "joined"),
+    [
+        (
+            "py",
+            "def f(x,y):\r\n    if x < 0:\r\n        return -1\r\n    if y == 0:\r\n        return -1\r\n    return x\r\n",
+            b"if (x < 0) or (y == 0):\r\n        return -1",
+        ),
+        ("js", "function f(x,y){if(x<0){return 1;} if(y===0)return 1; return 0;}", b"(x<0) || (y===0)"),
+        ("ts", "function f(x:number,y:number){if(x<0)return 1;if(y<0)return 1;return 0;}", b"(x<0) || (y<0)"),
+        (
+            "tsx",
+            "function f(x:number,y:number){if(x<0)return 1;if(y<0)return 1;return 0;}",
+            b"(x<0) || (y<0)",
+        ),
+        ("c", "int f(int x,int y){if(x<0)return 1;if(y<0)return 1;return 0;}", b"(x<0) || (y<0)"),
+        ("cpp", "int f(int x,int y){if(x<0)return 1;if(y<0)return 1;return 0;}", b"(x<0) || (y<0)"),
+        ("cs", "class F {int f(int x,int y){if(x<0)return 1;if(y<0)return 1;return 0;}}", b"(x<0) || (y<0)"),
+        (
+            "java",
+            "class F {int f(int x,int y){if(x<0)return 1;if(y<0)return 1;return 0;}}",
+            b"(x<0) || (y<0)",
+        ),
+        (
+            "go",
+            "package a\nfunc f(x,y int) int {if x<0 {return 1}\nif y<0 {return 1}\nreturn 0}\n",
+            b"(x<0) || (y<0)",
+        ),
+    ],
+)
+def test_combine_adjacent_returns(api, ext, source, joined):
+    name = f"same.{ext}"
+    result = send(api, name, source, "combine", strength="deep")
+    assert joined in result.content
+    assert result.text.count("return") == 2
+    assert json.loads(result.headers["x-refactor-counts"]) == {"combine": 1}
+    assert send(api, name, result.content, "combine", strength="deep").content == result.content
+    assert send(api, name, source, "combine", strength="standard").content == source.encode()
+
+
+@pytest.mark.parametrize(
+    ("ext", "source"),
+    [
+        ("py", "def f(x,y):\n    if x: return 1\n    if y: return 2\n    return 0\n"),
+        ("py", "def f(x,y):\n    if x: return 1\n    # second check\n    if y: return 1\n"),
+        ("py", "def f(x,y):\n    if x: return 1\n    y += 1\n    if y: return 1\n"),
+        ("py", "def f(x,y):\n    if x: return 1\n    if y: return 1\n    else: return 0\n"),
+        ("py", "def f(x,y):\n    if x(): return 1\n    if y: return 1\n"),
+        ("js", "function f(x,y){if(x)return 1;if(y)return 1; // note\nreturn 0;}"),
+        ("js", "function f(x,y){if(x) {x++;return 1;} if(y) return 1;return 0;}"),
+        ("cpp", "int f(T x,T y){if(x)return 1;if(y)return 1;return 0;}"),
+        ("cpp", "int f(int x,int y){if(x)return 1;if constexpr(true)return 1;return 0;}"),
+        ("go", "package a\nfunc f(x int) int {if x<0 {return 1}\nif y:=x; y<0{return 1}\nreturn 0}\n"),
+    ],
+)
+def test_combine_preserves_distinct_or_unsafe_branches(api, ext, source):
+    assert send(api, f"keep.{ext}", source, "combine", strength="deep").content == source.encode()
+
+
 @pytest.mark.parametrize("source", ["values", "self.values", "get_values()", "global_list", "out", "item"])
 def test_collect_parameter_only(api, source):
     src = f"def squares(values):\n    out = []\n    for item in {source}:\n        out.append(item * item)\n    return out\n"

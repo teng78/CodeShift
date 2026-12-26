@@ -48,9 +48,9 @@ export async function runReport(job: Job, signal: AbortSignal): Promise<Omit<Res
       }
       worker.postMessage(job)
     })
-    const { bytes, rows, warnings } = output
-    const blob = new Blob([new Uint8Array(bytes)], { type: isPdf(job.file.name) ? 'application/pdf' : 'application/x-tex' })
+    const { bytes, rows, warnings, comparison } = output
+    const blob = new Blob([new Uint8Array(bytes)], { type: isPdf(job.file.name) ? 'application/pdf' : /\.txt$/i.test(job.file.name) ? 'text/plain;charset=utf-8' : 'application/x-tex' })
     const changed = rows.filter(r => r.before !== r.after && !job.excluded.includes(r.id)).length
-    return { blob, rows, warnings, excluded: job.excluded, changed }
+    return { blob, rows, warnings, comparison, excluded: job.excluded, changed }
   } finally { worker.terminate() }
 }

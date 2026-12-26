@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  CircleAlert, Download, FilePlus2, FileText, Info, LoaderCircle, PenLine, RefreshCw, ScanLine, X,
+  CircleAlert, Download, FilePlus2, FileText, Info, LoaderCircle, LockKeyhole, PenLine, RefreshCw, ScanLine, X,
 } from 'lucide-react'
 import SiteChrome from '../rewrite/SiteChrome'
 import { Assistant } from '../ai/Assistant'
@@ -11,6 +11,9 @@ import { runWriting, validateWriting } from '../humanities/client'
 import LabSettings from './LabSettings'
 import LabOutcome from './LabOutcome'
 import { useDraftGuard } from '../humanities/useDraftGuard'
+import LocalControls, { LocalProgress } from '../local/LocalControls'
+import type { ChoiceMap, LocalOptions } from '../local/types'
+import { pinChoices, withChoice } from '../local/report'
 import './lab.css'
 
 function Example({ options }: { options: Options }) {
@@ -31,14 +34,28 @@ export default function LabWorkspace() {
   const request = useRef<AbortController | null>(null)
   const [file, setFile] = useState<File>()
   const [options, setOptions] = useState(defaults)
+  const [terms, setTerms] = useState('')
+  const [local, setLocal] = useState<LocalOptions>({ level: 'standard', auto: true })
+  const [versions, setVersions] = useState<ChoiceMap>({})
+  const [edits, setEdits] = useState<Record<number, string>>({})
+  const [proposals, setProposals] = useState<Result['rows']>()
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [result, setResult] = useState<Result>()
   const [excluded, setExcluded] = useState<number[]>([])
-  const pending = result && (excluded.length !== result.excluded.length || excluded.some(n => !result.excluded.includes(n)))
+  const protectedTerms = [...new Set(terms.split(/[,，、]/u).map(t => t.trim()).filter(Boolean))]
+  const rows = (proposals ?? []).map((proposal, id) => {
+    const latest = result!.rows[id]
+    const row = { ...withChoice(proposal, versions), overlap: latest.overlap, recommended: latest.recommended }
+    return edits[id] === undefined ? row : { ...row, reasons: ['手动修改'], after: edits[id] }
+  })
+  const pending = !!result && (excluded.length !== result.excluded.length || excluded.some(n => !result.excluded.includes(n)) ||
+    rows.some(row => !excluded.includes(row.id) && row.after !== result.rows[row.id].after))
+  const invalid = rows.some(row => !excluded.includes(row.id) && !row.after.trim() && edits[row.id] !== undefined)
+  const hasChoice = Boolean(excluded.length || Object.keys(versions).length || Object.keys(edits).length)
   const [error, setError] = useState('')
-  useDraftGuard(Boolean(text || draft || pending || excluded.length && result), text || draft
-    ? '离开会清除粘贴的实验记录和改动，请先下载需要保留的内容。确定离开吗？'
+  useDraftGuard(Boolean(text || draft || pending || hasChoice || local.reference), text || draft || local.reference
+    ? '离开会清除实验记录、对照稿和改动，请先下载需要保留的内容。确定离开吗？'
     : '离开将清除你对实验报告的取舍。要放弃本次选择吗？')
 
   useEffect(() => () => request.current?.abort(), [])
@@ -48,8 +65,23 @@ export default function LabWorkspace() {
   useEffect(() => () => { if (result) URL.revokeObjectURL(result.url) }, [result])
 
   function mayReplace() {
-    return !(text || pending || excluded.length && result) ||
+    return !(text || pending || hasChoice) ||
       window.confirm('这会清除本次实验报告的正文或选择。确定继续吗？')
+  }
+
+  function clearReview() {
+    setProposals(undefined)
+    setResult(undefined)
+    setExcluded([])
+    setVersions({})
+    setEdits({})
+  }
+
+  function mayReprocess() {
+    if (hasChoice && !window.confirm('调整设置将清除当前选择和手动修改，保留原稿。继续吗？')) return false
+    clearReview()
+    setError('')
+    return true
   }
 
   function select(files: File[], pasted = '') {
@@ -59,8 +91,7 @@ export default function LabWorkspace() {
     if (message || (!pasted && !mayReplace())) return
     setText(pasted)
     setFile(files[0])
-    setExcluded([])
-    setResult(undefined)
+    clearReview()
   }
 
   function closePaste() {
@@ -92,13 +123,18 @@ export default function LabWorkspace() {
       input.current?.click()
       return
     }
+    if (protectedTerms.length > 30) { setError('请将保护词控制在 30 个以内。'); return }
+    if (invalid) { setError('修改后请保留至少一个有效字符。'); return }
     const controller = new AbortController()
     request.current = controller
     setBusy(true)
     setError('')
     try {
-      const response = await runWriting({ file, options, excluded }, controller.signal)
+      const response = await runWriting({
+        file, options: { ...options, local, protectedTerms, versions: pinChoices(rows, local.level, versions), edits }, excluded,
+      }, controller.signal)
       if (!controller.signal.aborted) {
+        if (!proposals) setProposals(response.rows)
         setExcluded(response.excluded)
         setResult({ ...response, url: URL.createObjectURL(response.blob) })
       }
@@ -162,43 +198,49 @@ export default function LabWorkspace() {
             {!busy && <button type="button" aria-label="移除文件" className="cs-icon cs-remove"
               onClick={() => {
                 if (!mayReplace()) return
-                setText(''); setFile(undefined); setResult(undefined); setError(''); setExcluded([])
+                setText(''); setFile(undefined); clearReview(); setError('')
               }}><X /></button>}
             <div className="cs-fileicon"><FileText /></div>
             <strong>{file.name}</strong>
             <small>{sizeLabel(file.size)}{result?.changed ? ' → ' + sizeLabel(result.blob.size) : ''}</small>
             {busy ? <button type="button" className="cs-text" onClick={cancel}>取消</button>
               : result && <LabOutcome reviewFile={pending ? undefined : file} result={result} onApply={processReport}
-                excluded={excluded} setExcluded={setExcluded} />}
+                file={file} rows={rows} level={local.level} terms={protectedTerms}
+                versions={versions} setVersions={setVersions} edits={edits} setEdits={setEdits}
+                invalid={invalid} pending={pending} excluded={excluded} setExcluded={setExcluded} />}
           </div>}
         </div>
+        {busy && <LocalProgress />}
         {error && <div className="cs-error" role="alert"><CircleAlert />{error}</div>}
-        {!file ? <Example options={options} /> :
+        <LocalControls value={local} busy={busy} enabled={options.concise}
+          onChange={next => { if (mayReprocess()) setLocal(next) }} />
+        {!file ? <Example options={{ ...options, local, protectedTerms }} /> :
           <div className="ai-lab"><p className="lab-hint"><Info />{isPdf(file.name)
             ? '按原页修改可编辑文字。请复核断行、公式和图表。'
             : /\.docx$/i.test(file.name) ? '校对 Word 正文，保留标题、图表、链接和脚注。'
             : /\.txt$/i.test(file.name) ? '按行校对实验记录，修改稿为 UTF-8 文本。'
             : '保留 TeX 命令和数学环境。下载后请在原工程中编译。'}</p>
             {!busy && !pending && <Assistant source={() => ({
-              area: 'lab', file: result?.changed ? new File([result.blob], file.name) : file, revised: !!result?.changed,
+              area: 'lab', terms: protectedTerms, file: result?.changed ? new File([result.blob], file.name) : file, revised: !!result?.changed,
             })} />}
           </div>}
       </section>
       <section className="cs-options" aria-label="报告设置">
         <LabSettings value={options} disabled={busy} onChange={next => {
           if (Object.keys(next).some(key => next[key as keyof Options] !== options[key as keyof Options])) {
-            setResult(undefined)
-            setOptions(next)
+            if (mayReprocess()) setOptions(next)
           }
         }} />
-        {pending && !busy ? <button className="cs-primary" onClick={() => processReport(excluded)}>应用选择</button>
+        <label className="local-terms"><LockKeyhole /><input aria-label="保护词" value={terms} maxLength={500} disabled={busy}
+          onChange={e => { if (mayReprocess()) setTerms(e.target.value) }} placeholder="保护词（仪器、型号等，用逗号分隔）" /></label>
+        {pending && !busy ? <button disabled={invalid} className="cs-primary" onClick={() => processReport(excluded)}>应用选择</button>
           : result && file && !busy ? <a className="cs-primary" href={result.url}
           download={result.changed ? file.name.replace(/(\.[^.]+)$/, '-改写$1') : file.name}>
           <Download />{result.changed ? '下载报告' : '下载原件'}</a>
           : <button className="cs-primary" disabled={busy} onClick={() => processReport()}>
             {busy ? <><LoaderCircle className="cs-loading" />正在处理报告</> : <><ScanLine />开始处理</>}
           </button>}
-        <p className="cs-notice"><Info />{pending ? '已保留你的选择，应用后即可下载' : result ? '更改设置后需重新处理' : '按原格式导出，可逐项选择改动'}</p>
+        <p className="cs-notice"><Info />{invalid ? '请在对照中补全修改内容' : pending ? '已保留你的选择，应用后即可下载' : result ? '更改设置后需重新处理' : '按原格式导出，可逐项选择改动'}</p>
       </section>
     </div>
   }</SiteChrome>

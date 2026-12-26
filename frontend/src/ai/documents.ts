@@ -1,3 +1,4 @@
+import { readBytes, readPdf } from '../local/reader'
 import type { Area } from './skills'
 import type { Selection } from './review'
 import type { Course } from '../humanities/prose'
@@ -17,34 +18,6 @@ export type Draft = {
   name: string
   hint: string
   write: (text: string) => Blob
-}
-
-async function readPdf(file: File, signal: AbortSignal) {
-  const worker = new Worker(new URL('../lab/report.worker.ts', import.meta.url), { type: 'module' })
-  try {
-    return await new Promise<string>((resolve, reject) => {
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-      worker.onmessage = ({ data }: MessageEvent<{ text: string } | { error: string }>) => {
-        if ('error' in data) reject(Error(data.error))
-        else resolve(data.text)
-      }
-      worker.onerror = () => reject(Error('无法加载 PDF 处理模块，请刷新页面重试。'))
-      worker.postMessage({ action: 'text', file })
-    })
-  } finally {
-    worker.terminate()
-  }
-}
-
-function readBytes(file: File, signal: AbortSignal) {
-  return new Promise<Uint8Array>((resolve, reject) => {
-    const reader = new FileReader()
-    signal.addEventListener('abort', () => reader.abort(), { once: true })
-    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer))
-    reader.onabort = () => reject(signal.reason)
-    reader.onerror = () => reject(Error('文件无法读取，请重新选择。'))
-    reader.readAsArrayBuffer(file)
-  })
 }
 
 const textType = 'text/plain;charset=utf-8'

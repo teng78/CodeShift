@@ -21,13 +21,14 @@ RULES = {
     "boolean": _BRANCH,
     "choice": _BRANCH - {"go"},
     "guards": _BRANCH - {"go"},
+    "combine": _BRANCH,
     "collect": {"py"},
     "update": _JS | _TYPED | {"go"},
     "range": {"py"},
     "slice": {"v"},
     "repeat": {"v"},
 }
-DEEP = {"choice", "guards", "collect"}
+DEEP = {"choice", "guards", "combine", "collect"}
 MAX_EDITS = 96
 MAX_FRAGMENT = 768
 _LINE_SENSITIVE = re.compile(
@@ -257,6 +258,47 @@ def _test(node: Node, data: bytes) -> bytes | None:
     return raw if _CONDITION.fullmatch(raw) else None
 
 
+def _combine_returns(
+    node: Node, data: bytes, lang: str, condition: bytes, yes: Node
+) -> tuple[Node, bytes, str] | None:
+    """Merge adjacent early exits, preserving order and short-circuit evaluation."""
+    second = node.next_named_sibling
+    if (
+        not second
+        or second.type != "if_statement"
+        or second.end_byte - node.start_byte > MAX_FRAGMENT
+        or data[node.end_byte : second.start_byte].strip()
+        or second.child_by_field_name("alternative")
+        or second.child_by_field_name("initializer")
+        or (lang == "py" and second.named_child_count != 2)
+    ):
+        return None
+    other = _test(second, data)
+    consequence = second.child_by_field_name("consequence")
+    result = _only_return(yes, data)
+    if not other or not consequence or not result or _only_return(consequence, data) != result:
+        return None
+    if lang in _TYPED:
+        if lang == "cpp" and re.search(rb"\b(?:constexpr|consteval)\b", _raw(second, data)):
+            return None
+        function = _body(node.parent) if node.parent else None
+        signature = _integer_signature(function, data) if function else None
+        if not signature or not set(re.findall(_NAME, condition + b" " + other)) <= signature[1]:
+            return None
+    # Keep the first branch's braces, newline style and indentation. Neither
+    # condition may contain an initializer, assignment, call or declaration.
+    original = node.child_by_field_name("condition")
+    if not original:
+        return None
+    operator = b") or (" if lang == "py" else b") || ("
+    combined = b"(" + condition + operator + other + b")"
+    if lang not in {"py", "go"}:
+        combined = b"(" + combined + b")"
+    head = data[node.start_byte : original.start_byte]
+    tail = data[original.end_byte : node.end_byte].rstrip()
+    return second, head + combined + tail, "combine"
+
+
 def _branch(
     node: Node, data: bytes, lang: str, rules: set[str], builtin_bool: bool
 ) -> tuple[Node, bytes, str] | None:
@@ -272,6 +314,10 @@ def _branch(
         return None
     if lang == "py" and node.named_child_count != (3 if alt else 2):
         return None
+    if not alt and "combine" in rules and not node.child_by_field_name("initializer"):
+        combined = _combine_returns(node, data, lang, condition, yes)
+        if combined:
+            return combined
     if not alt and "guards" in rules and yes.type in _BLOCKS and yes.named_child_count == 1:
         nested = yes.named_children[0]
         if nested.type == "if_statement" and nested.named_child_count == 2:
@@ -522,7 +568,7 @@ def plan(
                 rule = "collect"
             if pair:
                 start, end, new = pair
-        elif kind == "if_statement" and rules.intersection({"boolean", "choice", "guards"}):
+        elif kind == "if_statement" and rules.intersection({"boolean", "choice", "guards", "combine"}):
             branch = _branch(node, data, lang, rules, builtin_bool)
             if branch:
                 end, new, rule = branch
@@ -589,6 +635,7 @@ def valid(
     allowed = {
         "range": {"call"},
         "guards": {"if_statement"},
+        "combine": {"if_statement"},
         "update": {"assignment_expression", "augmented_assignment_expression", "assignment_statement"},
         "slice": {"net_assignment"},
         "repeat": {"net_assignment"},

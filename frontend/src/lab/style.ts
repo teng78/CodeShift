@@ -1,3 +1,7 @@
+import { withVersions } from '../local/revision'
+import { ProseShield, restore } from '../local/shield'
+import { ComparisonTracker, hasHits, type Projection } from '../local/overlap'
+import type { ChoiceMap, Comparison, Hits, Level, LocalOptions, Versions } from '../local/types'
 import { HumanitiesEditor, type Course } from '../humanities/prose'
 import type { Insight } from '../humanities/context'
 import { assertsCertainty, inspectLine, QuoteGuard, type LineContext } from './evidence'
@@ -13,6 +17,8 @@ export type Options = {
   protectedTerms?: string[]
   edits?: Record<number, string>
   adopted?: number[]
+  local?: LocalOptions
+  versions?: ChoiceMap
 }
 
 export const defaults: Options = { person: 'edit', filler: true, concise: true, evidence: true }
@@ -25,9 +31,13 @@ export type Change = {
   notes: string[]
   insight?: Insight
   withdrawn?: boolean
+  versions?: Versions
+  recommended?: Level
+  picked?: Level
+  overlap?: { before: Hits; after: Hits }
 }
 export type Row = Change & { id: number; where: string }
-export type Output = { bytes: Uint8Array; rows: Row[]; warnings: string[] }
+export type Output = { bytes: Uint8Array; rows: Row[]; warnings: string[]; comparison?: Comparison }
 
 type Rule = [RegExp, string]
 const fillerRules: Rule[] = [
@@ -73,7 +83,7 @@ const personRules: Rule[] = [
 ]
 const person = /(?<![自忘无])我(?:们|(?![国校院系方党司省市军厂站]))|本人|笔者|本小组|本组(?!数据|实验数据|样本|参数|结果|试验数据)/gu
 
-export function polish(before: string, options: Options, glyphs?: Set<string>, context?: LineContext): Change {
+export function polish(before: string, options: Options, glyphs?: Set<string>, context?: LineContext, shield?: ProseShield): Change {
   if (options.course) return new HumanitiesEditor(options, options.course).polish(before, glyphs)
   const scope = context ?? inspectLine(before, options.evidence)
   const reasons = new Set<string>()
@@ -98,6 +108,7 @@ export function polish(before: string, options: Options, glyphs?: Set<string>, c
     }
     if (options.person !== 'keep') people += original.match(person)?.length ?? 0
     if (options.filler) {
+      if (options.local) apply([[/^(?:实验过程中|在实验过程中|在实验当中|在(?:本次|这次|此次)实验当中)[，,](?=(?:我们|本组|我)?(?:先|首先|将|使用|利用|采用|把|用|测量|记录|调节|连接))/gu, '']], '套话')
       apply(fillerRules, '套话')
       if (text !== original) apply(fillerRules, '套话')
     }
@@ -116,6 +127,13 @@ export function polish(before: string, options: Options, glyphs?: Set<string>, c
     }
     return indent + text
   }
+  if (options.local || options.protectedTerms?.length) {
+    const { masked, spans, skip } = (shield ?? new ProseShield(options)).mask(before)
+    if (skip) return { before, after: before, people: 0, reasons: [], notes: [] }
+    const draft = masked.split(/([\uE000\uE001])/gu).map((part, i) => i % 2 ? part : prose(part)).join('')
+    const change = { before, after: restore(draft, spans), people, reasons: [...reasons], notes: [...notes] }
+    return withVersions(change, draft, spans, options, glyphs)
+  }
   // Keep quoted source material intact.
   const after = before.split(/(“[^“”]*”|「[^「」]*」|『[^『』]*』|‘[^‘’]*’|"[^"]*"|《[^《》]*》)/gu)
     .map((part, index) => index % 2 ? part : prose(part)).join('')
@@ -130,22 +148,28 @@ export class Review {
   private editor?: HumanitiesEditor
   private verifier?: HumanitiesEditor
   private quotes = new QuoteGuard()
+  private shield?: ProseShield
+  private tracker?: ComparisonTracker
   constructor(readonly options: Options, excluded: number[] = []) {
     this.excluded = new Set(excluded)
+    if (options.local) this.tracker = new ComparisonTracker(options)
     this.adopted = new Set(options.adopted)
     if (options.course) this.editor = new HumanitiesEditor(options, options.course)
+    else if (options.local || options.protectedTerms?.length) this.shield = new ProseShield(options)
     if (options.course && options.edits && Object.keys(options.edits).length)
       this.verifier = new HumanitiesEditor(options, options.course)
   }
 
   polish(text: string, glyphs?: Set<string>, context?: LineContext, where?: string) {
     if (this.editor) return this.editor.polish(text, glyphs, where)
-    if (this.quotes.spansBoundary(text)) return { before: text, after: text, people: 0, reasons: [], notes: [] }
-    return polish(text, this.options, glyphs, context)
+    if (!this.shield && this.quotes.spansBoundary(text)) return { before: text, after: text, people: 0, reasons: [], notes: [] }
+    return polish(text, this.options, glyphs, context, this.shield)
   }
 
-  record(change: Change, where: string) {
-    if (change.before === change.after && !change.notes.length && !change.insight && (!change.people || this.editor)) {
+  record(change: Change, where: string, project?: Projection) {
+    const original = this.tracker?.original(project ? project(change.before) : change.before, where)
+    if (!hasHits(original) && change.before === change.after && !change.versions && !change.notes.length && !change.insight && (!change.people || this.editor)) {
+      this.tracker?.unchanged(change.before, where, original!, project)
       const fresh = this.verifier?.polish(change.before, undefined, where)
       if (fresh?.notes.length && this.warnings.length < 50) this.warnings.push(where + ' · ' + fresh.notes.join(' '))
       return false
@@ -153,7 +177,7 @@ export class Review {
     if (this.rows.length >= 3000) throw new Error('改写或复核项超过 3000 处，请按章节拆分报告。')
     const id = this.rows.length
     // Assign ids from the original analysis, before applying any author edits.
-    const custom = this.editor && !this.excluded.has(id) ? this.options.edits?.[id] : undefined
+    const custom = (this.editor || this.options.local) && !this.excluded.has(id) ? this.options.edits?.[id] : undefined
     if (custom !== undefined && (!custom.trim() || /[\r\n]/u.test(custom) || custom.includes('\0')))
       throw new Error('每处修改请保留一段有效文字。')
 
@@ -164,8 +188,12 @@ export class Review {
     const verified = this.verifier?.polish(manual ? custom : change.before, undefined, where)
     const current = verified?.insight
     const stale = accepted && custom !== current?.suggestion && custom !== current?.summary
+    const choice = this.options.versions?.[id]
+    const variant = choice && change.versions?.[choice]
+    const expected = choice && verified?.versions?.[choice]
+    if (variant) Object.assign(change, variant)
     const unsafe = !manual && !accepted && verified &&
-      change.before !== change.after && change.after !== verified.after
+      change.before !== change.after && change.after !== (expected?.after ?? verified.after)
     if (stale || unsafe) {
       change.after = change.before
       change.reasons = []
@@ -179,17 +207,29 @@ export class Review {
         verified.notes = []
       }
     }
+    const selected = !this.excluded.has(id)
+    const suggest = selected && !change.withdrawn && custom === undefined
+    const best = suggest ? this.tracker?.recommend(change, where, project) : undefined
+    const local = this.options.local
+    // Explicit user choices always win. The UI pins the selected versions on
+    // re-apply so work on one paragraph won't silently rewrite the next.
+    if (best && local?.auto && local.level !== 'light' && !choice) {
+      Object.assign(change, change.versions![best], { picked: best })
+    } else if (best) change.recommended = best
+    const overlap = this.tracker?.final(selected ? change.after : change.before, where, original!, project)
     // Keep object identity so a later paragraph can complete a pending plan.
     this.rows.push(Object.assign(verified ?? change, {
       id, where, before: change.before, after: change.after, reasons: change.reasons,
-      withdrawn: change.withdrawn,
+      withdrawn: change.withdrawn, overlap, picked: change.picked, recommended: change.recommended,
     }))
     return change.before !== change.after && !this.excluded.has(id)
   }
 
   output(bytes: Uint8Array): Output {
-    if ((this.verifier ?? this.editor)?.hasOpenQuote || this.quotes.open)
+    if ((this.verifier ?? this.editor)?.hasOpenQuote || this.quotes.open || this.shield?.open)
       this.warnings.push('有引号或书名号未闭合，请核对引文范围。')
-    return { bytes, rows: this.rows, warnings: this.warnings }
+    const comparison = this.tracker?.stats
+    if (comparison?.limited) this.warnings.push('本机比对只统计前 18 万个可比对字符，请分章节检查后续内容。')
+    return { bytes, rows: this.rows, warnings: this.warnings, comparison }
   }
 }

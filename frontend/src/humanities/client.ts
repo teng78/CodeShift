@@ -34,16 +34,17 @@ export async function runWriting(job: Job, signal: AbortSignal): Promise<Omit<Re
   const { file, options, excluded } = job
   const error = validateWriting(file)
   if (error) throw new Error(error)
-  if (isReport(file.name)) return runReport(job, signal)
+  const largeText = /\.txt$/i.test(file.name) && (file.size > 32_768 || (options.local?.reference?.length ?? 0) > 10_000)
+  if (isReport(file.name) || (largeText && typeof Worker !== 'undefined')) return runReport(job, signal)
 
   const input = await readFile(file, signal)
   signal.throwIfAborted()
   const word = isWord(file.name)
   const rewrite = word ? (await import('./docx')).rewriteDocx : rewriteText
   signal.throwIfAborted()
-  const { bytes, rows, warnings } = rewrite(input, options, excluded)
+  const { bytes, rows, warnings, comparison } = rewrite(input, options, excluded)
   const blob = new Blob([new Uint8Array(bytes)], { type: word ? wordType : 'text/plain;charset=utf-8' })
   const skipped = new Set(excluded)
   const changed = rows.filter(row => row.before !== row.after && !skipped.has(row.id)).length
-  return { blob, rows, warnings, excluded, changed }
+  return { blob, rows, warnings, comparison, excluded, changed }
 }

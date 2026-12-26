@@ -9,6 +9,8 @@ import { useDraftGuard } from './useDraftGuard'
 import Proof from './Proof'
 import { Assistant } from '../ai/Assistant'
 import { examplePaper, paperDefaults } from '../paper/polish'
+import LocalControls, { LocalProgress } from '../local/LocalControls'
+import type { ChoiceMap, LocalOptions } from '../local/types'
 import './humanities.css'
 import '../paper/paper.css'
 
@@ -23,6 +25,7 @@ export default function Humanities({ paper = false }: { paper?: boolean }) {
   const controller = useRef<AbortController | null>(null)
   const [course, setCourse] = useState<Course>(paper ? 'general' : 'reading')
   const [options, setOptions] = useState<Options>(paper ? paperDefaults : { ...defaults, person: 'check' })
+  const [local, setLocal] = useState<LocalOptions>({ level: 'standard', auto: true })
   const [terms, setTerms] = useState('')
   const [paste, setPaste] = useState(false)
   const [text, setText] = useState('')
@@ -35,7 +38,7 @@ export default function Humanities({ paper = false }: { paper?: boolean }) {
   const personalText = Boolean(text.trim()) && text !== current.example
   const protectedTerms = [...new Set(terms.split(/[,，、]/u).map(t => t.trim()).filter(Boolean))]
   const sourceFile = () => paste ? new File([text], current.label + '.txt', { type: 'text/plain' }) : file
-  useDraftGuard(!draft && personalText)
+  useDraftGuard(!draft && (personalText || Boolean(local.reference)))
   const url = draft?.result.url
   useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
   useEffect(() => () => controller.current?.abort(), [])
@@ -57,7 +60,7 @@ export default function Humanities({ paper = false }: { paper?: boolean }) {
     setError('')
   }
 
-  async function process(excluded: number[] = [], edits: Record<number, string> = {}, adopted: number[] = []) {
+  async function process(excluded: number[] = [], edits: Record<number, string> = {}, adopted: number[] = [], versions: ChoiceMap = {}) {
     if (busy) return
     const source = draft?.file ?? sourceFile()
     if (!source || (paste && !text.trim())) {
@@ -71,7 +74,7 @@ export default function Humanities({ paper = false }: { paper?: boolean }) {
     setError('')
     setBusy(true)
     try {
-      const data = await runWriting({ file: source, options: { ...options, course, protectedTerms, edits, adopted }, excluded }, task.signal)
+      const data = await runWriting({ file: source, options: { ...options, course, protectedTerms, edits, adopted, local, versions }, excluded }, task.signal)
       if (task.signal.aborted) return
       const result = { ...data, url: URL.createObjectURL(data.blob) }
       setDraft({ file: source, proposals: draft?.proposals ?? result.rows, result })
@@ -86,7 +89,7 @@ export default function Humanities({ paper = false }: { paper?: boolean }) {
   const cancel = () => { controller.current?.abort(); controller.current = null; setBusy(false) }
 
   return <SiteChrome humanities paper={paper} reviewing={!!draft}>{() => draft
-    ? <Proof {...draft} paper={paper} course={course} terms={protectedTerms} personalText={personalText} busy={busy} error={error} onApply={process} onCancel={cancel}
+    ? <Proof {...draft} paper={paper} course={course} terms={protectedTerms} personalText={personalText || Boolean(local.reference)} level={local.level} busy={busy} error={error} onApply={process} onCancel={cancel}
         onBack={() => { setDraft(undefined); setError('') }} />
     : <section className="arts-desk" aria-label={paper ? '论文润色工作区' : '文科报告工作区'}>
       <fieldset className="arts-source" disabled={busy}>
@@ -125,6 +128,7 @@ export default function Humanities({ paper = false }: { paper?: boolean }) {
             : file ? <><span>将按原格式导出</span><button onClick={() => { setFile(undefined); setError('') }}><X />移除</button></>
             : <span>DOCX / PDF 最大 20 MB · TeX / TXT 最大 2 MB</span>}
         </div>
+        <LocalControls value={local} onChange={setLocal} busy={busy} enabled={options.concise} />
       </fieldset>
       <div className="arts-tools">
         <fieldset disabled={busy}>
@@ -160,6 +164,7 @@ export default function Humanities({ paper = false }: { paper?: boolean }) {
             onChange={e => setTerms(e.target.value)} placeholder="保护词（选填，用逗号分隔）" /></label>
         </fieldset>
         {error && <p role="alert">{error}</p>}
+        {busy && <LocalProgress />}
         {busy ? <button className="arts-cta" onClick={cancel}>正在处理，点击取消</button>
           : <button className="arts-cta" onClick={() => process()}>{paper ? '开始校对' : '开始改写'} <ArrowRight /></button>}
       </div>

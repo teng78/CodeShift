@@ -162,7 +162,7 @@ function editPage(p: Pdf, page: number, data: Page, ptr: number, review: Review,
           /^[\u3400-\u9fff，。？！；、：]+$/u.test(line[i].text) &&
           /^[\u3400-\u9fff，。？！；、：]+$/u.test(line[i - 1].text)) group.push(line[i++])
       const before = group.map(r => r.text).join('').trim()
-      const change = review.polish(before, glyphs.get(first.font), context, where)
+      const change = review.polish(before, glyphs.get(first.font) ?? new Set<string>(), context, where)
       if (context) context.notes = []
       let proposal = change
       if (change.before !== change.after) {

@@ -1,13 +1,12 @@
 import type { Change, Options } from '../lab/style'
 import { ContextReview } from './context'
+import { withVersions } from '../local/revision'
+import { ProseShield, book, protectedSpan, restore } from '../local/shield'
 import { polishPaper } from '../paper/polish'
 
 export type Course = 'reading' | 'party' | 'practice' | 'general'
 type Rule = [RegExp, string]
 
-// Book titles and other protected spans are single opaque tokens while rules run.
-const book = '\uE000', protectedSpan = '\uE001'
-const pairs = new Map(Object.entries({ '“': '”', '‘': '’', '「': '」', '『': '』', '《': '》', '〈': '〉', '"': '"' }))
 const starters: Rule[] = [
   [/(^|[。！？；]\s*|\n\s*)(?:综上所述|总而言之|总的来说|概括而言|总的来看|由此可见的是|值得(?:我们)?注意的是|值得一提的是|需要指出的是|不得不说的是|毋庸置疑的是|众所周知|正如前文所述)[，,：:]\s*(?=[^，。！？；\s])/gu, '$1'],
   [/(^|[。！？；]\s*|\n\s*)在我个人看来[，,]/gu, '$1在我看来，'],
@@ -100,51 +99,23 @@ const anchors = (text: string) => text.match(/[\uE000\uE001]|[a-zA-Z0-9]+|不(?!
 
 export class HumanitiesEditor {
   private context = new ContextReview()
-  private closing: string[] = []
+  private shield: ProseShield
   private openings = new Map<string, number>()
-  private references = false
-  private terms: string[]
   private options: Options
   private course: Course
 
   constructor(options: Options, course: Course) {
     this.options = options
     this.course = course
-    this.terms = (options.protectedTerms ?? []).filter(Boolean).sort((a,b) => b.length - a.length)
+    this.shield = new ProseShield(options)
   }
 
-  get hasOpenQuote() { return this.closing.length > 0 }
-
-  // Keep the quote stack for the whole document, including across TeX commands.
-  private shield(source: string) {
-    const spans: string[] = []
-    let masked = ''
-    const token = /(?:https?:\/\/[^\s，。！？；“”《》]+|\[[\d ,，\-–]+\]|【[^】\n]{1,100}】)/uy
-    for (let i = 0; i < source.length;) {
-      const start = i
-      const title = !this.hasOpenQuote && source[i] === '《'
-      token.lastIndex = i
-      const literal = !this.hasOpenQuote && (this.terms.find(t => source.startsWith(t, i)) || token.exec(source)?.[0])
-      if (literal) i += literal.length
-      else if (this.hasOpenQuote || pairs.has(source[i])) {
-        do {
-          const c = source[i++]
-          if (c === this.closing.at(-1)) this.closing.pop()
-          else if (pairs.has(c)) this.closing.push(pairs.get(c)!)
-        } while (i < source.length && this.hasOpenQuote)
-      } else { masked += source[i++]; continue }
-      spans.push(source.slice(start, i))
-      masked += title ? book : protectedSpan
-    }
-    return { masked, spans }
-  }
+  get hasOpenQuote() { return this.shield.open }
 
   polish(before: string, glyphs?: Set<string>, where = '前文'): Change {
     const empty = { before, after: before, people: 0, reasons: [], notes: [] }
-    if (!this.hasOpenQuote && /^\s*(?:参考文献|参考资料|引用文献|References)[：:]?\s*$/iu.test(before)) this.references = true
-    if (this.references || !before.trim() || (!this.hasOpenQuote && /^\s*>/u.test(before))) return empty
-    const { masked, spans } = this.shield(before)
-    if (/[\uE000\uE001]/u.test(before)) return empty
+    const { masked, spans, skip } = this.shield.mask(before)
+    if (skip) return empty
     if (this.options.paper) return polishPaper(before, masked, spans, this.options, glyphs)
     const hints: { broad?: string; feeling?: string; plan?: string } = {}
     const notes = new Set<string>(), reasons = new Set<string>()
@@ -211,10 +182,9 @@ export class HumanitiesEditor {
       apply(lessons[this.course], '课程句式')
       apply(common, '精简措辞')
     }
-    let index = 0
-    const after = indent + text.replace(/[\uE000\uE001]/gu, () => spans[index++])
+    const after = restore(indent + text, spans)
     const change = { before, after, people: voices.length, reasons: [...reasons], notes: [...notes] }
     if (options.evidence) this.context.observe(masked, where, this.course, change, hints)
-    return change
+    return withVersions(change, indent + text, spans, options, glyphs)
   }
 }

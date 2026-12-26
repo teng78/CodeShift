@@ -94,7 +94,7 @@ The web client enables applicable structural rules by default. API clients opt i
 
 - Light skips structural edits.
 - Standard enables `inline` (direct return), `boolean` (boolean returns), `range` (default Python range arguments), `update` (loop counter updates), `slice` (contiguous descending Verilog input slices) and `repeat` (repeated concatenation).
-- Deep additionally enables `choice` (conditional returns), `guards` (nested conditions) and `collect` (Python list comprehension).
+- Deep additionally enables `choice` (conditional returns), `guards` (nested conditions), `combine` (adjacent checks with identical early returns, evaluated left to right with short-circuiting) and `collect` (Python list comprehension).
 
 Each source is limited to 96 non-overlapping structural edits. An edit that combines several statements is counted once. For example, `collect` may also omit default arguments if `range` is enabled. The service reparses the result and checks replacement boundaries and unchanged tokens before applying style edits. A failed check returns the original source. These checks cannot establish semantic equivalence.
 

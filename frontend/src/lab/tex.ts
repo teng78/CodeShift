@@ -1,4 +1,5 @@
 import { Review, type Change, type Options } from './style'
+import type { Level } from '../local/types'
 import { inspectLine } from './evidence'
 
 const proseEnvironments = new Set([
@@ -105,7 +106,7 @@ export function rewriteTex(bytes: Uint8Array, options: Options, excluded: number
       for (const { start, text } of plainParts) {
         const change = review.polish(text, undefined, context, '第 ' + line + ' 行')
         if (context) context.notes = []
-        if (change.after === text && !change.people && !change.notes.length && !change.insight) continue
+        if (!options.local && change.after === text && !change.people && !change.notes.length && !change.insight) continue
         if (!edits.has(line)) edits.set(line, [])
         edits.get(line)!.push({ start, change })
       }
@@ -127,7 +128,7 @@ export function rewriteTex(bytes: Uint8Array, options: Options, excluded: number
       ? stop + (source.startsWith('\r\n', stop) ? 2 : 1)
       : protectedEnd(source, stop)
     const raw = source.slice(stop, end)
-    if (options.course && /^\\(?:section|chapter)\*?\s*\{\s*(?:参考文献|参考资料|引用文献|References)\s*\}/i.test(raw)) break
+    if ((options.course || options.local) && /^\\(?:section|chapter)\*?\s*\{\s*(?:参考文献|参考资料|引用文献|References)\s*\}/i.test(raw)) break
     if (/^\\begin\s*\{document\}/.test(raw)) body = true
     const breaks = raw.match(/\r\n?|\n/g)?.length ?? 0
     if (breaks) flushLine(end)
@@ -146,22 +147,38 @@ export function rewriteTex(bytes: Uint8Array, options: Options, excluded: number
   const output = source.replace(/[^\r\n]*(?:\r\n?|\n|$)/g, (before: string, offset: number) => {
     const parts = edits.get(++number)
     if (!parts) return before
-    let after = ''
-    let cursor = 0
-    const reasons = new Set<string>()
-    const notes = new Set<string>()
-    let people = 0
-    for (const { start, change } of parts) {
-      after += before.slice(cursor, start - offset) + change.after
-      cursor = start - offset + change.before.length
-      change.reasons.forEach(reason => reasons.add(reason))
-      change.notes.forEach(note => notes.add(note))
-      people += change.people
+    const sourceLine = before.trimEnd()
+    function compose(level?: Level) {
+      const reasons = new Set<string>()
+      let after = ''
+      let cursor = 0
+      for (const { start, change } of parts!) {
+        const draft = level && change.versions ? change.versions[level] : change
+        after += before.slice(cursor, start - offset) + draft.after
+        cursor = start - offset + change.before.length
+        draft.reasons.forEach(reason => reasons.add(reason))
+      }
+      return { after: (after + before.slice(cursor)).trimEnd(), reasons: [...reasons] }
     }
-    after += before.slice(cursor)
-    const insight = parts.find(p => p.change.insight)?.change.insight
-    const row = { before: before.trimEnd(), after: after.trimEnd(), reasons: [...reasons], notes: [...notes], people, insight }
-    return review.record(row, '第 ' + number + ' 行') ? after : before
+    const versions = parts.some(p => p.change.versions)
+      ? { light: compose('light'), standard: compose('standard'), deep: compose('deep') }
+      : undefined
+    const row: Change = {
+      before: sourceLine, ...compose(), versions,
+      notes: [...new Set(parts.flatMap(p => p.change.notes))],
+      people: parts.reduce((sum, p) => sum + p.change.people, 0),
+      insight: parts.find(p => p.change.insight)?.change.insight,
+    }
+    // Compare only editable prose; commands, citations, formulas and comments
+    // are hard boundaries, even when two rendered fragments are adjacent.
+    const plain = (value: string) => {
+      const level = versions && (['light', 'standard', 'deep'] as const).find(key => versions[key].after === value)
+      return parts.map(({ change }) => {
+        if (value === row.before) return change.before
+        return level && change.versions ? change.versions[level].after : change.after
+      }).join('；')
+    }
+    return review.record(row, '第 ' + number + ' 行', plain) ? row.after + before.slice(sourceLine.length) : before
   })
   return review.output(new TextEncoder().encode(output))
 }

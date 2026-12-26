@@ -6,7 +6,13 @@ import { useDraftGuard } from './useDraftGuard'
 import { Assistant } from '../ai/Assistant'
 import type { Source } from '../ai/documents'
 
+import type { ChoiceMap, Level } from '../local/types'
+import { pinChoices, withChoice, withoutDuplicate } from '../local/report'
+import { LocalMatches, LocalSummary, UseRecommendations, VersionPicker } from '../local/LocalResults'
+import { LocalProgress } from '../local/LocalControls'
+
 type Props = {
+  level: Level
   paper?: boolean
   course?: Source['course']
   terms: string[]
@@ -18,15 +24,16 @@ type Props = {
   error: string
   onBack: () => void
   onCancel: () => void
-  onApply: (excluded: number[], edits: Record<number, string>, adopted: number[]) => Promise<number[] | undefined>
+  onApply: (excluded: number[], edits: Record<number, string>, adopted: number[], versions: ChoiceMap) => Promise<number[] | undefined>
 }
 
-export default function Proof({ file, result, proposals, busy, personalText, error, onBack, onCancel, onApply, paper, course, terms }: Props) {
+export default function Proof({ file, result, proposals, busy, personalText, error, onBack, onCancel, onApply, paper, course, terms, level }: Props) {
   const [excluded, setExcluded] = useState(new Set<number>())
   const [edits, setEdits] = useState<Record<number, string>>({})
   const [adopted, setAdopted] = useState<number[]>([])
   const [editing, setEditing] = useState<number>()
-  const [notesOnly, setNotesOnly] = useState(false)
+  const [filter, setFilter] = useState<'all' | 'notes' | 'overlap'>('all')
+  const [versions, setVersions] = useState<ChoiceMap>({})
   const [limit, setLimit] = useState(25)
   const [copy, setCopy] = useState('')
   const [summarize, setSummarize] = useState<Record<number, boolean>>({})
@@ -37,11 +44,16 @@ export default function Proof({ file, result, proposals, busy, personalText, err
   const download = result.changed ? file.name.replace(/(\.[^.]+)$/, '-改写$1') : file.name
   const reviewed = proposals.map(r => {
     const latest = result.rows[r.id]
-    return latest.withdrawn ? latest : { ...r, notes: latest.notes, insight: latest.insight }
+    return latest.withdrawn ? latest : {
+      ...withChoice(r, versions), notes: latest.notes, insight: latest.insight,
+      overlap: latest.overlap, recommended: latest.recommended,
+    }
   })
   const notes = reviewed.filter(r => r.notes.length)
-  const onlyNotes = notesOnly && notes.length > 0
-  const visible = onlyNotes ? notes : reviewed
+  const overlaps = reviewed.filter(r => r.overlap)
+  const recommendations = reviewed.filter(r => r.recommended && !excluded.has(r.id) && edits[r.id] === undefined)
+  const active = filter === 'notes' && !notes.length || filter === 'overlap' && !overlaps.length ? 'all' : filter
+  const visible = active === 'notes' ? notes : active === 'overlap' ? overlaps : reviewed
   const priority = visible.filter(r => r.insight?.kind === 'conflict')
   const ordered = [...priority, ...visible.filter(r => r.insight?.kind !== 'conflict')]
   const changes = reviewed.filter(r => (edits[r.id] ?? r.after) !== r.before)
@@ -51,7 +63,7 @@ export default function Proof({ file, result, proposals, busy, personalText, err
     (appliedExclusions.has(r.id) ? r.before : result.rows[r.id].after))
   const dirty = updated.length > 0
   const invalid = pending.some(r => !(edits[r.id] ?? r.after).trim())
-  useDraftGuard(personalText || dirty || excluded.size > 0 || Object.keys(edits).length > 0)
+  useDraftGuard(personalText || dirty || Object.keys(versions).length > 0 || excluded.size > 0 || Object.keys(edits).length > 0)
 
   function toggle(id: number, skip: boolean) {
     const next = new Set(excluded)
@@ -67,7 +79,7 @@ export default function Proof({ file, result, proposals, busy, personalText, err
     } catch { setCopy('复制失败，请下载文件') }
   }
   function back() {
-    if ((dirty || Object.keys(edits).length) && !window.confirm('返回后将保留原稿，清除这次校对的选择和手动修改。继续吗？')) return
+    if ((dirty || Object.keys(edits).length || Object.keys(versions).length) && !window.confirm('返回后将保留原稿，清除这次校对的选择和手动修改。继续吗？')) return
     onBack()
   }
   return <section className="arts-proof" aria-label="逐段校对">
@@ -82,7 +94,7 @@ export default function Proof({ file, result, proposals, busy, personalText, err
       {busy ? <button className="arts-cta" onClick={onCancel}>取消处理</button>
         : dirty ? <button className="arts-cta" disabled={invalid} onClick={async () => {
           setCopy('')
-          const withdrawn = await onApply([...excluded], edits, adopted)
+          const withdrawn = await onApply([...excluded], edits, adopted, pinChoices(proposals, level, versions))
           if (!withdrawn) return
           if (withdrawn.length) {
             const next = { ...edits }
@@ -91,7 +103,7 @@ export default function Proof({ file, result, proposals, busy, personalText, err
             setAdopted(adopted.filter(id => !withdrawn.includes(id)))
           }
           setEditing(undefined)
-          setNotesOnly(false)
+          if (filter === 'notes') setFilter('all')
         }}><Check />应用选择</button>
         : <>
           <Assistant source={reviewSource} />
@@ -99,14 +111,24 @@ export default function Proof({ file, result, proposals, busy, personalText, err
           <a className="arts-cta" href={result.url} download={download}><Download />{result.changed ? (paper ? '下载修改稿' : '下载报告') : '下载原稿'}</a>
         </>}
     </div>
+    <LocalSummary result={result} name={file.name} dirty={dirty} />
+    {busy && <LocalProgress />}
     {error && <p role="alert">{error}</p>}
     {invalid && <p role="alert">修改后请保留至少一个有效字符，或取消采纳对应段落。</p>}
     {result.warnings.map((w, index) => <p key={index} className="arts-warning">{w}</p>)}
     {!proposals.length ? <p className="arts-empty">未找到可改写或需要核对的内容。可返回原稿调整选项，也可直接下载原文件。</p>
       : <fieldset disabled={busy}>
         <div className="arts-bulk">
-          <button aria-pressed={!onlyNotes} onClick={() => setNotesOnly(false)}>全部 {proposals.length}</button>
-          {!!notes.length && <button aria-pressed={onlyNotes} onClick={() => setNotesOnly(true)}>需核对 {notes.length}</button>}
+          <button aria-pressed={active === 'all'} onClick={() => setFilter('all')}>全部 {proposals.length}</button>
+          {!!notes.length && <button aria-pressed={active === 'notes'} onClick={() => setFilter('notes')}>需核对 {notes.length}</button>}
+          {!!overlaps.length && <button aria-pressed={active === 'overlap'} onClick={() => setFilter('overlap')}>有重合 {overlaps.length}</button>}
+          {!dirty && <UseRecommendations rows={recommendations} accept={() => {
+            const next = { ...versions }
+            for (const row of recommendations) next[row.id] = row.recommended!
+            setVersions(next)
+            setFilter('overlap')
+            setCopy('')
+          }} />}
           {!!changes.length && <button className="cs-text" onClick={() => {
             setExcluded(pending.length === changes.length ? new Set(changes.map(row => row.id)) : new Set())
             setCopy('')
@@ -121,8 +143,9 @@ export default function Proof({ file, result, proposals, busy, personalText, err
           const suggestion = preferSummary && insight?.summary ? insight.summary : insight?.suggestion
           const showSuggestion = !!suggestion && canEdit && !dirty && editing !== id && edits[id] === undefined
           const proposal = edits[id] ?? after
+          const shorter = canEdit && edits[id] === undefined && editing !== id ? withoutDuplicate(row, terms) : undefined
           const changed = before !== proposal
-          const editLabel = editing === id ? '完成编辑' : changed ? '编辑修改稿' : conflict ? '自己修改' : '补写细节'
+          const editLabel = editing === id ? '完成编辑' : changed ? '编辑修改稿' : conflict || row.overlap ? '自己修改' : '补写细节'
           const selected = !excluded.has(id)
           const chunks = changed && editing !== id ? highlights(before, proposal) : []
           const compare = (side: 'before' | 'after') => chunks.map((c, i) =>
@@ -139,6 +162,12 @@ export default function Proof({ file, result, proposals, busy, personalText, err
               {changed && <label><input aria-label={'采纳' + where} type="checkbox" checked={selected}
                 onChange={() => toggle(id, selected)} />{selected ? '采纳' : '保留原文'}</label>}
             </div>
+            <LocalMatches row={row} />
+            {edits[id] === undefined && editing !== id && !row.withdrawn && !conflict &&
+              <VersionPicker row={row} level={versions[id] ?? row.picked ?? level} onSelect={choice => {
+                setVersions({ ...versions, [id]: choice })
+                toggle(id, false)
+              }} />}
             {insight && <div className="arts-evidence">
               <small>{insight.where === where ? '本处依据' : '对照' + insight.where}</small>
               <p>{insight.source}</p>
@@ -171,6 +200,10 @@ export default function Proof({ file, result, proposals, busy, personalText, err
             </div>
             {row.notes.map(note => <p key={note} className="arts-advice"><Lightbulb /><span>{note}</span></p>)}
             {canEdit && <div className="arts-edit">
+              {shorter && <button type="button" className="cs-text" onClick={() => {
+                toggle(id, false)
+                setEdits({ ...edits, [id]: shorter })
+              }}>去掉相邻重复句</button>}
               {edits[id] !== undefined && <button className="cs-text" onClick={() => {
                 const next = { ...edits }
                 delete next[id]

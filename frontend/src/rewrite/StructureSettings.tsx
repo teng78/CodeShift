@@ -69,7 +69,7 @@ export default function StructureSettings(props: Props) {
     <div className={'cs-switches cs-structure' + (inactive ? ' cs-inactive' : '')}>
       <GitBranch />优化代码结构
       {inactive ? <small>{available.length ? '标准及以上' : '不适用'}</small>
-        : <button className="cs-text" aria-label="选择结构规则" aria-haspopup="dialog" type="button"
+        : <button className="cs-text" aria-label={'选择结构规则 · ' + (active ? active + ' 项规则' : '选择规则')} aria-haspopup="dialog" type="button"
           disabled={disabled} onClick={() => setShow(true)}>{active ? active + ' 项规则' : '选择规则'}<ChevronRight /></button>}
       <label>
         <input type="checkbox" role="switch" aria-label="优化代码结构" disabled={disabled || inactive}

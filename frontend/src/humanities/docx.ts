@@ -1,5 +1,5 @@
 import { unzipSync, zipSync } from 'fflate'
-import { Review, type Options, type Output } from '../lab/style'
+import { defaults, Review, type Options, type Output } from '../lab/style'
 
 const main = 'word/document.xml'
 const megabyte = 1024 * 1024
@@ -159,7 +159,9 @@ function distribute(parts: string[], after: string) {
   return result
 }
 
-function rewriteBody(body: Element, ns: string, styles: Set<string>, review: Review) {
+type Transform = (before: string) => string
+
+function rewriteBody(body: Element, ns: string, styles: Set<string>, review: Review, transform?: Transform) {
   let changed = false, foundText = false, skipped = 0, paragraph = 0, fields = 0
   for (const p of Array.from(body.children)) {
     if (p.namespaceURI !== ns || p.localName !== 'p') continue
@@ -197,10 +199,17 @@ function rewriteBody(body: Element, ns: string, styles: Set<string>, review: Rev
       const before = parts.join('')
       if (!before.trim()) return
       foundText = true
-      const change = review.polish(before, undefined, undefined, '第 ' + paragraph + ' 段')
-      if (!review.record(change, '第 ' + paragraph + ' 段')) return
-      check(!/[\r\n\t]/.test(change.after) && !change.after.includes('\0'), '段内修改不能包含换行符或制表符。')
-      const replacements = distribute(parts, change.after)
+      let after: string
+      if (transform) {
+        after = transform(before)
+        if (after === before) return
+      } else {
+        const change = review.polish(before, undefined, undefined, '第 ' + paragraph + ' 段')
+        if (!review.record(change, '第 ' + paragraph + ' 段')) return
+        after = change.after
+      }
+      check(!/[\r\n\t]/.test(after) && !after.includes('\0'), '段内修改不能包含换行符或制表符。')
+      const replacements = distribute(parts, after)
       nodes.forEach((node, index) => {
         const value = replacements[index]
         if (value === parts[index]) return
@@ -227,6 +236,39 @@ function rewriteBody(body: Element, ns: string, styles: Set<string>, review: Rev
 }
 
 export function rewriteDocx(bytes: Uint8Array, options: Options, excluded: number[] = []): Output {
+  return processDocx(bytes, options, excluded)
+}
+
+// Use exactly the same protected ranges and run mapping as the local editor.
+// No XML, document properties or binary parts are included in the review text.
+export function wordReviewSource(bytes: Uint8Array) {
+  const parts: string[] = []
+  processDocx(bytes, defaults, [], before => {
+    check(!/[\r\n\t]/.test(before), 'Word 段内存在特殊换行，请粘贴要校对的文字。')
+    parts.push(before)
+    return before
+  })
+  const text = parts.join('\n')
+  check(text.trim(), '未找到可校对的 Word 正文，请粘贴要处理的文字。')
+  return {
+    text,
+    write(revised: string) {
+      if (revised === text) return bytes
+      const lines = revised.split('\n')
+      const mismatch = 'Word 正文分段有变化，请重新核对建议。'
+      check(lines.length === parts.length && lines.every(line => line.trim()), mismatch)
+      let i = 0
+      const result = processDocx(bytes, defaults, [], before => {
+        check(before === parts[i], mismatch)
+        return lines[i++]
+      })
+      check(i === parts.length, mismatch)
+      return result.bytes
+    },
+  }
+}
+
+function processDocx(bytes: Uint8Array, options: Options, excluded: number[], transform?: Transform): Output {
   const review = new Review(options, excluded)
   try {
     const files = unpack(bytes)
@@ -242,7 +284,7 @@ export function rewriteDocx(bytes: Uint8Array, options: Options, excluded: numbe
       check(!lock || !/^(?:1|true|on)$/i.test(lock.getAttributeNS(ns, 'enforcement') ?? ''), '此文档限制编辑，请使用允许编辑的副本。')
     }
     const styles = protectedStyles(files['word/styles.xml'], ns)
-    if (!rewriteBody(body, ns, styles, review)) return review.output(bytes)
+    if (!rewriteBody(body, ns, styles, review, transform)) return review.output(bytes)
     const serialized = new XMLSerializer().serializeToString(doc)
     // zipSync distinguishes leaves from directories via instanceof Uint8Array.
     files[main] = new Uint8Array(new TextEncoder().encode(serialized).buffer)

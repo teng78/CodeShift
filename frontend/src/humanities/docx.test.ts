@@ -1,7 +1,7 @@
 import { strFromU8, unzipSync, zipSync } from 'fflate'
 import { expect, it } from 'vitest'
 import { defaults, type Options } from '../lab/style'
-import { rewriteDocx } from './docx'
+import { rewriteDocx, wordReviewSource } from './docx'
 
 const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'
@@ -27,6 +27,20 @@ function fixture(body: string, extra: Record<string, Uint8Array> = {}) {
 function readDocument(bytes: Uint8Array) {
   return new DOMParser().parseFromString(strFromU8(unzipSync(bytes)['word/document.xml']), 'application/xml')
 }
+
+it('模型用的 Word 纯文本只含可处理正文，采纳时沿用原文档样式与附件', () => {
+  const body = '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>这是标题词</w:t></w:r><w:r><w:t>需要润色。</w:t></w:r></w:p>'
+  const input = fixture(body + para + '<w:tbl><w:tr><w:tc>' + para + '</w:tc></w:tr></w:tbl>')
+  const view = wordReviewSource(input)
+  expect(view.text).toBe('这是标题词需要润色。\n综上所述，我们测得电压。')
+  expect(view.write(view.text)).toBe(input)
+  const saved = view.write(view.text.replace('需要润色','已经润色'))
+  const doc = readDocument(saved)
+  expect(doc.getElementsByTagNameNS(word, 'b')).toHaveLength(1)
+  expect(doc.documentElement.textContent).toBe('这是标题词已经润色。综上所述，我们测得电压。综上所述，我们测得电压。')
+  expect(unzipSync(saved)['word/media/book.png']).toEqual(unzipSync(input)['word/media/book.png'])
+  expect(()=>view.write('删除一段')).toThrow()
+})
 
 it('Word 校对保留有冲突的原句，确认建议后写回并重判', () => {
   const first = '访谈了20位同学，其中14人支持调整排班，6人反对。'

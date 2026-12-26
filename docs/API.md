@@ -3,7 +3,7 @@
 Interactive OpenAPI documentation is available at `http://localhost:8000/docs` during backend-only
 development and through the deployed API path when exposed by the chosen proxy configuration.
 
-All failures use this envelope:
+The original rules and submission endpoints use the following error envelope.
 
 ```json
 {"error":{"code":"UNSAFE_PATH","message":"Archive path is unsafe","details":{},"request_id":"..."}}
@@ -16,6 +16,7 @@ All failures use this envelope:
 | GET | `/api/health` | Liveness and version information |
 | GET | `/api/rewrite/formats` | Accepted file extensions and upload limit in bytes |
 | POST | `/api/rewrite` | Rewrite supported sources and return a same-format attachment |
+| POST | `/api/ai/review` | Relay one confirmed review request to the user's selected cloud provider |
 | GET | `/api/rules` | List built-in and imported rules |
 | POST | `/api/rules` | Upload and strictly validate a YAML rule |
 | GET | `/api/rules/template` | Download a schema-version-1 template |
@@ -27,6 +28,24 @@ All failures use this envelope:
 | GET | `/api/runs/{id}/export.json` | Download JSON report |
 | GET | `/api/runs/{id}/export.md` | Download Markdown report |
 | POST | `/api/runs/{id}/explanation` | Request one auxiliary explanation |
+
+## Optional model review
+
+`POST /api/ai/review` accepts JSON and an `Authorization: Bearer <user-provided key>` header. The CodeShift UI previews the requested text, system instructions, destination and model before **every** request. The API is stateless. An independent client must obtain its own user's consent. No server-wide credential is required.
+
+| JSON field | Meaning |
+|---|---|
+| `provider` | `deepseek`, `openai` or `qwen` |
+| `model` | Requested model ID, up to 160 ASCII characters |
+| `qwen_workspace` | Optional for `qwen` only. A workspace label and supported region such as `llm-example.cn-beijing`. The server constructs the official Alibaba Cloud hostname and path. |
+| `system` | Selected CodeShift instructions, up to 12,000 characters |
+| `content` | Serialized review payload, up to 80,000 characters including JSON metadata |
+
+The raw request may not exceed 400,000 bytes. Unknown fields, URLs as routing parameters, empty bodies and invalid model IDs are rejected. Model providers receive two messages, `system` and `user`, with `stream=false`. The relay has a 100-second overall deadline and a 1 MiB response limit. It follows no redirects and does not retry. A browser cancel cannot retract submitted data.
+
+The result is JSON with `content` (model output), `model` and `tokens` (both optional). Clients must validate model output before use. The website accepts exact, unique, non-overlapping source spans in editable blocks only. Model replies are treated as text. Failures return a short `{"error":{"message":"..."}}` without the provider's raw response or rejected documents. HTTP 401, 402, 403, 404, 413, 422 and 429 indicate credential, account, access, model, size, input or quota problems. HTTP 502 and 504 cover incomplete data and connection failures or timeouts.
+
+Ollama and custom OpenAI-compatible services are reached directly by the browser. They must accept the site's origin. See the [usage and privacy guide](AI.md). The relay does not accept an arbitrary upstream URL.
 
 ## CodeShift source rewriting
 
@@ -47,6 +66,7 @@ The [catalog](../backend/app/services/source_languages.py) has 105 groups and 20
 | `formatting` | Boolean | `true` |
 | `refactors` | `off`, `all` or a comma-separated list of rule IDs | `off` |
 | `comment_mode` | `keep`, `shorten`, `remove` | `shorten` |
+| `include_manifest` | Boolean, opts into the ZIP manifest format described below | `false` |
 
 The web client enables applicable structural rules by default. API clients opt in. Unknown rule IDs return 422. Each file uses the intersection of the requested IDs, the language catalog and the selected strength.
 
@@ -59,6 +79,8 @@ Each source is limited to 96 non-overlapping structural edits. An edit that comb
 Legacy booleans `comments` (shorten/keep) and `structure` (formatting) apply only if the corresponding new field is absent. Shorten drops a standalone comment line when it restates a recognized adjacent statement, and strips template prefixes from other eligible comments. It preserves line positions for recognized source-location constructs. Remove applies to ordinary comments. The service keeps recognized notices and tool directives. Uploaded code is never run by this endpoint.
 
 The response uses `Content-Disposition: attachment` with the UTF-8 basename, `Cache-Control: no-store` and either `application/zip` or `application/octet-stream`. All files retain their original names. Treat the body as binary.
+
+For ZIP requests with `include_manifest=true`, read the first `X-Manifest-Bytes` bytes of the `application/octet-stream` response as a UTF-8 JSON array. Each item has a relative `path`, a `status` (`changed`, `unchanged` or a fallback reason) and a `rules` object containing structural rule counts. The remaining bytes form the ZIP. `X-Output-Size` counts only these ZIP bytes. Ordinary attachments are excluded from the manifest and stay inside the ZIP. With no manifest header the entire body is the file, which preserves compatibility with previous clients.
 
 | Response header | Meaning |
 |---|---|

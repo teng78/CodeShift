@@ -1,0 +1,20 @@
+.cs.arts.paper[data-theme="light"] {
+  --cs-blue: #5a46ae; --cs-accent: #6853bb; --cs-dash: #b6a9df;
+  --cs-drop: #f9f8ff; --cs-tint: #eeebff; --cs-soft: #f3f1fc;
+  --cs-stroke: #e5e0f2; --cs-ink: #242041; --cs-muted: #615d7b; --cs-faint: #68647f;
+  --cs-shadow: 0 18px 58px -26px #4b3c892e;
+  background: radial-gradient(ellipse at 0 32%, #eae6fd, transparent 49%), radial-gradient(ellipse at 95% 64%, #fff0de, transparent 45%), #faf9fe;
+}
+.cs.arts.paper[data-theme="dark"] {
+  --cs-blue: #c6baff; --cs-accent: #8d76de; --cs-dash: #63558f;
+  --cs-drop: #211e39; --cs-tint: #393058; --cs-stroke: #403960;
+  background: radial-gradient(ellipse at 38% 40%, #2c264a, transparent 65%), var(--cs-bg);
+}
+.paper .cs-waves { color: #9683de; }
+.paper .arts-cta { background: #5b47af; box-shadow: 0 5px 12px -6px #49308a55; }
+.paper .arts-cta:not(:disabled):hover { background: #483994; }
+.paper-rules label { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; cursor: pointer; font-weight: 600; }
+.paper-rules label input[type="checkbox"] { margin-top: 3px; }
+.paper-rules small { display: block; font-size: 13px; margin-top: 2px; font-weight: 400; color: var(--cs-muted); }
+.paper .arts-tools legend { margin-bottom: 6px; }
+.paper .arts-tools fieldset > p { border-top: 1px solid var(--cs-stroke); padding-top: 12px; margin: 8px 0 0; }

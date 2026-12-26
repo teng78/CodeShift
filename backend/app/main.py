@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from app.config import Settings, get_settings
 from app.database import Base, make_session_factory
 from app.runners.controlled import ControlledRunner
+from app.services.ai import router as ai_router
 from app.services.check_service import CheckService, sha256_file
 from app.services.explanation import ExplanationProvider, TemplateExplanationProvider
 from app.services.extractor import ExtractionError, SafeExtractor
@@ -64,6 +65,7 @@ def create_app(
         engine.dispose()
 
     app = FastAPI(title="SubmitReady API", version="0.1.0", lifespan=lifespan)
+    app.include_router(ai_router)
 
     @app.middleware("http")
     async def request_id(request: Request, call_next):  # type: ignore[no-untyped-def]
@@ -102,6 +104,7 @@ def create_app(
         formatting: bool | None = Form(None),
         refactors: str = Form("off", max_length=150),
         comment_mode: Literal["keep", "shorten", "remove"] | None = Form(None),
+        include_manifest: bool = Form(False),
     ) -> Response:
         """Apply non-executing syntax-aware source edits to one file or ZIP."""
         selected = frozenset(
@@ -120,10 +123,18 @@ def create_app(
             result = rewrite_upload(file.filename, file.file, extractor, options)
         except RewriteError as exc:
             return error_response(exc.status, exc.code, str(exc), request)
+        # Optional length-prefixed UTF-8 manifest. Never inject names in HTTP
+        # headers or add a sidecar file to the user's project.
+        manifest = (
+            json.dumps(result.manifest, ensure_ascii=False, separators=(",", ":")).encode()
+            if result.archive and include_manifest
+            else b""
+        )
         return Response(
-            result.data,
-            media_type="application/zip" if result.archive else "application/octet-stream",
+            manifest + result.data,
+            media_type="application/zip" if result.archive and not manifest else "application/octet-stream",
             headers={
+                **({"X-Manifest-Bytes": str(len(manifest))} if manifest else {}),
                 "Content-Disposition": f"attachment; filename*=UTF-8''{quote(result.name, safe='')}",
                 "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff",

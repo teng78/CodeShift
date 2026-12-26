@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaults, polish } from './style'
+import { inspectLine } from './evidence'
 
 describe('实验报告正文', () => {
   it.each([
@@ -30,6 +31,18 @@ describe('实验报告正文', () => {
   it.each([
     ['电压从 4.8 V 降至 5.2 V。', true],
     ['电压由 900 mV 下降到 1.1 V。', true],
+    ['电流从 900 μA 下降到 1.1 mA。', true],
+    ['电流从 900 µA 降至 1.1 mA。', true],
+    ['周期从 800 us 减少到 1 ms。', true],
+    ['上升时间由 1.2 ms 增加到 800 μs。', true],
+    ['周期从 0.9 μs 上升到 850 ns。', true],
+    ['频率由 1200 MHz 增大到 1 GHz。', true],
+    ['电阻从 1.2 MΩ 增加至 800 kΩ。', true],
+    ['电压从 2 V 降至 3 V / s。', false],
+    ['若电压从 900 mV 下降到 1.1 V，则应重新检查。', false],
+    ['假设输出端电压从 2 V 降至 5 V。', false],
+    ['如果电路正常，电压由 2 V 降至 5 V。', true],
+    ['电流从 1 mA 上升到 2000 μA。', false],
     ['电压从 -2.50 mV 降至 -3.20 mV。', false],
     ['电压由 900 mV 升至 1.1 V。', false],
     ['电流从 8 mA 升至 0.005 A。', true],
@@ -88,4 +101,12 @@ describe('实验报告正文', () => {
     expect(polish('差异有统计学意义（p < 0.05），可能与负载有关。', defaults).after)
       .toBe('差异有统计学意义（p < 0.05），可能与负载有关。')
   })
+})
+it('仅提醒从仿真直接推出上板通过的断言，区分预期、实测和否定句', () => {
+  const claim = '仿真波形表明 FPGA 上板测试已通过。'
+  expect(inspectLine(claim, true).notes.join('')).toContain('仿真不能替代')
+  expect(inspectLine(claim, false).notes).toEqual([])
+  for (const text of ['仿真通过，随后上板测试通过。','仿真无法证明上板测试已通过。','仿真结果表明，预期上板时 LED 亮起。','“仿真结果证明上板测试已通过。”']) {
+    expect(inspectLine(text, true).notes).toEqual([])
+  }
 })

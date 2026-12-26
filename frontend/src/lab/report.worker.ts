@@ -1,6 +1,6 @@
 import type { Job } from './client'
 import { rewriteTex } from './tex'
-import { rewritePdf } from './pdf'
+import { extractPdfText, rewritePdf } from './pdf'
 import { init } from '@embedpdf/pdfium'
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url'
 
@@ -16,9 +16,15 @@ async function engine() {
   }
 }
 
-self.onmessage = async ({ data: { file, options, excluded } }: MessageEvent<Job>) => {
+self.onmessage = async ({ data }: MessageEvent<Job | { action: 'text'; file: File }>) => {
   try {
+    const { file } = data
     const bytes = new Uint8Array(await file.arrayBuffer())
+    if ('action' in data) {
+      self.postMessage({ text: extractPdfText(await engine(), bytes) })
+      return
+    }
+    const { options, excluded } = data
     const result = /\.pdf$/i.test(file.name)
       ? rewritePdf(await engine(), bytes, options, excluded)
       : rewriteTex(bytes, options, excluded)

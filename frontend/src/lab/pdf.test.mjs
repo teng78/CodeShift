@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { beforeAll, expect, it } from 'vitest'
 import { init } from '@embedpdf/pdfium'
 import { defaults } from './style'
-import { rewritePdf, pageText } from './pdf'
+import { rewritePdf, pageText, extractPdfText } from './pdf'
 
 let pdf
 beforeAll(async () => {
@@ -36,6 +36,8 @@ function fixture(text) {
 
 it('在 PDF 中实际替换正文并回读，保留数据，不留下隐藏原句', () => {
   const bytes = fixture('综上所述，我们测得电压为4.98V。')
+  expect(extractPdfText(pdf, bytes).replace(/\s/gu,'')).toBe('综上所述，我们测得电压为4.98V。')
+  expect(() => extractPdfText(pdf,fixture(''))).toThrow(/OCR/)
   const out = rewritePdf(pdf, bytes, defaults)
   expect(out.rows[0]).toMatchObject({ where: '第 1 页', people: 1 })
   expect(pageText(pdf, out.bytes, 0).replace(/\s/g, '')).toEqual('测得电压为4.98V。')

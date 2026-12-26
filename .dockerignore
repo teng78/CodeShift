@@ -1,0 +1,17 @@
+.git
+**/.env
+**/.env.*
+**/.venv
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/__pycache__
+**/.mypy_cache
+**/.pytest_cache
+**/.ruff_cache
+**/*.egg-info
+**/*.db
+**/*.sqlite*
+backend/data
+work
+outputs

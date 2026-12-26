@@ -44,8 +44,9 @@ class Report:
     removed_lines: tuple[int, ...] = ()
     refactor_counts: Counter[str] = field(default_factory=Counter)
     refactor_lines: tuple[tuple[int, str], ...] = ()
+    manifest: list[dict[str, object]] = field(default_factory=list)
 
-    def record(self, styled: Styled, changed: bool) -> None:
+    def record(self, styled: Styled, changed: bool, path: str = "") -> None:
         self.code_files += 1
         self.changed += int(changed)
         self.skipped += int(bool(styled.reason))
@@ -53,7 +54,15 @@ class Report:
         self.comments += styled.comments
         self.spacing += styled.spacing
         self.refactor_counts.update(rule for _, rule in styled.refactors)
-        if not self.archive:
+        if self.archive:
+            self.manifest.append(
+                {
+                    "path": path,
+                    "status": "changed" if changed else styled.reason or "unchanged",
+                    "rules": dict(Counter(rule for _, rule in styled.refactors)),
+                }
+            )
+        else:
             self.refactor_lines = styled.refactors
             self.reason = styled.reason
             self.encoding = styled.encoding
@@ -88,15 +97,15 @@ def _archive(report: Report, extractor: SafeExtractor, options: Options) -> None
                         and _looks_like_source(sample)
                     ):
                         if suffix not in EXTENSIONS:
-                            report.record(Styled(b"", "unsupported"), False)
+                            report.record(Styled(b"", "unsupported"), False, entry.filename)
                         elif entry.file_size > min(budget, MAX_SOURCE_BYTES) or not remaining:
-                            report.record(Styled(b"", "limit"), False)
+                            report.record(Styled(b"", "limit"), False, entry.filename)
                         else:
                             payload = sample + stream.read()
                             budget -= len(payload)
                             remaining -= 1
                             result = style_source(payload, suffix, options)
-                            report.record(result, result.data != payload)
+                            report.record(result, result.data != payload, entry.filename)
                             if result.data != payload:
                                 changed[entry.filename] = result.data
                     # Validate CRC even for files that do not participate in rewriting.

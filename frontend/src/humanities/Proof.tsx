@@ -3,8 +3,12 @@ import { ArrowLeft, Check, CircleCheck, Copy, Download, Lightbulb, PenLine, Rota
 import type { Result } from './client'
 import { highlights } from './changes'
 import { useDraftGuard } from './useDraftGuard'
+import { Assistant } from '../ai/Assistant'
+import type { Source } from '../ai/documents'
 
 type Props = {
+  paper?: boolean
+  terms: string[]
   file: File
   result: Result
   proposals: Result['rows']
@@ -16,7 +20,7 @@ type Props = {
   onApply: (excluded: number[], edits: Record<number, string>, adopted: number[]) => Promise<number[] | undefined>
 }
 
-export default function Proof({ file, result, proposals, busy, personalText, error, onBack, onCancel, onApply }: Props) {
+export default function Proof({ file, result, proposals, busy, personalText, error, onBack, onCancel, onApply, paper, terms }: Props) {
   const [excluded, setExcluded] = useState(new Set<number>())
   const [edits, setEdits] = useState<Record<number, string>>({})
   const [adopted, setAdopted] = useState<number[]>([])
@@ -26,6 +30,9 @@ export default function Proof({ file, result, proposals, busy, personalText, err
   const [copy, setCopy] = useState('')
   const [summarize, setSummarize] = useState<Record<number, boolean>>({})
   const canEdit = /\.(txt|docx)$/i.test(file.name)
+  function reviewSource(focus?: string): Source {
+    return { area: paper ? 'paper' : 'humanities', file: new File([result.blob], file.name), terms, focus, revised: !!result.changed }
+  }
   const download = result.changed ? file.name.replace(/(\.[^.]+)$/, '-改写$1') : file.name
   const reviewed = proposals.map(r => {
     const latest = result.rows[r.id]
@@ -43,7 +50,7 @@ export default function Proof({ file, result, proposals, busy, personalText, err
     (appliedExclusions.has(r.id) ? r.before : result.rows[r.id].after))
   const dirty = updated.length > 0
   const invalid = pending.some(r => !(edits[r.id] ?? r.after).trim())
-  useDraftGuard(personalText || dirty || Object.keys(edits).length > 0)
+  useDraftGuard(personalText || dirty || excluded.size > 0 || Object.keys(edits).length > 0)
 
   function toggle(id: number, skip: boolean) {
     const next = new Set(excluded)
@@ -86,8 +93,9 @@ export default function Proof({ file, result, proposals, busy, personalText, err
           setNotesOnly(false)
         }}><Check />应用选择</button>
         : <>
+          <Assistant source={reviewSource} />
           {/\.txt$/i.test(file.name) && <button className="cs-text" onClick={copyText}><Copy />{copy || '复制全文'}</button>}
-          <a className="arts-cta" href={result.url} download={download}><Download />{result.changed ? '下载报告' : '下载原稿'}</a>
+          <a className="arts-cta" href={result.url} download={download}><Download />{result.changed ? (paper ? '下载修改稿' : '下载报告') : '下载原稿'}</a>
         </>}
     </div>
     {error && <p role="alert">{error}</p>}
@@ -108,10 +116,12 @@ export default function Proof({ file, result, proposals, busy, personalText, err
           const conflict = insight?.kind === 'conflict'
           const resolved = !insight && !row.notes.length && !!proposals[id].notes.length
           const Icon = conflict ? TriangleAlert : insight?.kind === 'supported' ? CircleCheck : ScanSearch
-          const suggestion = summarize[id] && insight?.summary ? insight.summary : insight?.suggestion
+          const preferSummary = summarize[id] ?? (insight?.summary && insight.where !== where)
+          const suggestion = preferSummary && insight?.summary ? insight.summary : insight?.suggestion
           const showSuggestion = !!suggestion && canEdit && !dirty && editing !== id && edits[id] === undefined
           const proposal = edits[id] ?? after
           const changed = before !== proposal
+          const editLabel = editing === id ? '完成编辑' : changed ? '编辑修改稿' : conflict ? '自己修改' : '补写细节'
           const selected = !excluded.has(id)
           const chunks = changed && editing !== id ? highlights(before, proposal) : []
           const compare = (side: 'before' | 'after') => chunks.map((c, i) =>
@@ -123,6 +133,8 @@ export default function Proof({ file, result, proposals, busy, personalText, err
               {reasons.map(reason => <span key={reason}>{reason}</span>)}
               {edits[id] !== undefined && <span>{adopted.includes(id) ? '按记录修改' : '手动修改'}</span>}
               {!dirty && resolved && <span>已重新核对</span>}
+              {!dirty && editing === undefined && <Assistant passage={where}
+                source={() => reviewSource(selected ? proposal : before)} />}
               {changed && <label><input aria-label={'采纳' + where} type="checkbox" checked={selected}
                 onChange={() => toggle(id, selected)} />{selected ? '采纳' : '保留原文'}</label>}
             </div>
@@ -149,7 +161,7 @@ export default function Proof({ file, result, proposals, busy, personalText, err
                   <small>建议写法 · 尚未采用</small>
                   {insight?.summary && <div role="group" aria-label="建议写法">
                     {['列出人数', '概括观点'].map((label, i) =>
-                      <button key={label} type="button" aria-pressed={!!summarize[id] === !!i}
+                      <button key={label} type="button" aria-pressed={!!preferSummary === !!i}
                         onClick={() => setSummarize({ ...summarize, [id]: !!i })}>{label}</button>)}
                   </div>}
                 </div>
@@ -166,9 +178,9 @@ export default function Proof({ file, result, proposals, busy, personalText, err
                 setEditing(undefined)
                 setCopy('')
               }}><RotateCcw />还原建议</button>}
-              <button className="cs-text" aria-label={(editing === id ? '完成' : '编辑') + where}
+              <button className="cs-text" aria-label={editLabel + ' · ' + where}
                 onClick={() => setEditing(editing === id ? undefined : id)}>
-                {editing === id ? <><Check />完成编辑</> : <><PenLine />{changed ? '编辑修改稿' : conflict ? '自己修改' : '补写细节'}</>}
+                {editing === id ? <Check /> : <PenLine />}{editLabel}
               </button>
               {showSuggestion && <button type="button" className="arts-adopt" onClick={() => {
                 toggle(id, false)

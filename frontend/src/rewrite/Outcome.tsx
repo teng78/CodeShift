@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CircleCheck, FileDiff, Info, X } from 'lucide-react'
 import type { Result } from './client'
 import { changedRows, groupChanges, previewLimit, type Change } from './compare'
+import { rules } from './rules'
 
 const reasons: Record<string, string> = {
   unsupported: '该语言暂不支持改写，已保留原文',
@@ -67,6 +68,41 @@ function Diff({ file, result, close }: Props & { close: () => void }) {
   </dialog>
 }
 
+function ArchiveList({ result, close }: { result: Result; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [query, setQuery] = useState('')
+  const [tab, setTab] = useState('全部')
+  const [limit, setLimit] = useState(60)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  const tabs: Record<string, number> = {
+    全部: result.count, 已改写: result.changed, 已跳过: result.skipped, 未命中: result.count - result.changed - result.skipped,
+  }
+  const label = (status: string) => status === 'changed' ? '已改写' : status === 'unchanged' ? '未命中' : '已跳过'
+  const rows = result.manifest.filter(item => (tab === '全部' || label(item.status) === tab) &&
+    item.path.toLowerCase().includes(query.toLowerCase().trim()))
+  return <dialog ref={dialog} className="cs-dialog cs-archive" aria-labelledby="zip-title" onClose={close}>
+    <div>
+      <div className="cs-heading"><h2 id="zip-title"><FileDiff />ZIP 处理明细</h2>
+        <button type="button" className="cs-icon" aria-label="关闭" onClick={close}><X /></button></div>
+      <input type="search" className="cs-search" aria-label="搜索文件路径" placeholder="按文件名或路径搜索" value={query}
+        onChange={e => { setQuery(e.target.value); setLimit(60) }} />
+      <div className="zip-tabs">{Object.entries(tabs).map(([key, count]) =>
+        <button type="button" key={key} aria-pressed={key === tab} onClick={() => { setTab(key); setLimit(60) }}>{key} {count}</button>)}</div>
+      <ul className="zip-list">
+        {!rows.length && <li>没有匹配的文件。</li>}
+        {rows.slice(0, limit).map(({ path, status, rules: counts }) => <li key={path}>
+          <bdi>{path}</bdi><strong data-kind={status}>{label(status)}</strong>
+          <small>{status === 'changed' ? rules.filter(r => counts[r.id]).map(r => r.title + ' × ' + counts[r.id]).join(' · ') || '命名、注释或排版已调整'
+            : status === 'unchanged' ? '当前规则未产生改动' : status === 'limit' ? '超过单份 512 KB 或压缩包处理限额'
+            : Object.hasOwn(reasons, status) ? reasons[status] : '已保留原件'}</small>
+        </li>)}
+        {rows.length > limit && <li><button type="button" className="cs-text" onClick={() => setLimit(limit + 60)}>显示更多（剩余 {rows.length - limit} 份）</button></li>}
+      </ul>
+      <p>每包最多处理 200 份、共 4 MB。附件保持原样，不计入源码清单。</p>
+    </div>
+  </dialog>
+}
+
 export default function Outcome({ file, result }: Props) {
   const [show, setShow] = useState(false)
   const archive = file.name.toLowerCase().endsWith('.zip')
@@ -78,11 +114,13 @@ export default function Outcome({ file, result }: Props) {
     <div className={'cs-complete' + (result.changed ? '' : ' cs-unchanged')}>
       {result.changed ? <CircleCheck /> : <Info />}{message}
       {!archive && result.changed > 0 && <button className="cs-text" type="button" onClick={() => setShow(true)}>查看改动</button>}
+      {archive && result.manifest.length > 0 && <button className="cs-text" type="button" onClick={() => setShow(true)}>查看明细</button>}
     </div>
     {result.structure.total > 0 && <>
       <div className="cs-rule-total">{result.structure.total} 处结构改写</div>
       {archive && <Summary result={result} />}
     </>}
-    {show && <Diff file={file} result={result} close={() => setShow(false)} />}
+    {show && (archive ? <ArchiveList result={result} close={() => setShow(false)} /> :
+      <Diff file={file} result={result} close={() => setShow(false)} />)}
   </>
 }

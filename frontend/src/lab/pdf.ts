@@ -108,6 +108,18 @@ function compact(text: string) {
   return text.replace(/\s/g, '')
 }
 
+export function extractPdfText(p: Pdf, bytes: Uint8Array) {
+  return open(p, bytes, doc => {
+    const count = p.FPDF_GetPageCount(doc)
+    assert(count > 0 && count <= 150, '请选择 1 至 150 页的 PDF。')
+    const pages = Array.from({ length: count }, (_, i) =>
+      visit(p, doc, i, (_, data) => data.text.replace(/\r\n?/g, '\n')))
+    const text = pages.join('\n\n')
+    assert(compact(text), '未找到可读文字。扫描件请先做 OCR，或改用 TeX 源码。')
+    return text
+  })
+}
+
 function lines(runs: Run[]) {
   const result: Run[][] = []
   let last: Run | undefined

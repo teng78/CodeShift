@@ -16,6 +16,7 @@ export type Formats = {
   languages: SourceLanguage[]
   filenames: Record<string, string>
 }
+export type ArchiveEntry = { path: string; status: string; rules: Record<string, number> }
 export type Options = {
   refactors: string
   strength: 'light' | 'standard' | 'deep'
@@ -60,6 +61,8 @@ export function selectionError(files: File[], formats: Formats) {
   }
   if (file.size === 0) return '文件为空，请重新选择。'
   if (file.size > formats.max_bytes) return '文件过大，请上传不超过 ' + sizeLabel(formats.max_bytes) + ' 的文件。'
+  if (!/\.zip$/i.test(file.name) && file.size > formats.max_source_bytes)
+    return '单份源码最多 ' + sizeLabel(formats.max_source_bytes) + '。当前文件有 ' + file.size.toLocaleString('zh-CN') + ' 字节，请拆分后再试。文件尚未上传。'
 }
 
 export async function getFormats(signal: AbortSignal): Promise<Formats> {
@@ -73,6 +76,7 @@ export async function getFormats(signal: AbortSignal): Promise<Formats> {
 export async function submitFile(file: File, options: Options, signal: AbortSignal) {
   const body = new FormData()
   body.set('file', file)
+  if (/\.zip$/i.test(file.name)) body.set('include_manifest', 'true')
   for (const [key, value] of Object.entries(options)) body.set(key, String(value))
   const response = await fetch('/api/rewrite', { method: 'POST', body, signal })
   if (!response.ok) {
@@ -90,10 +94,26 @@ export async function submitFile(file: File, options: Options, signal: AbortSign
   if (response.headers.get('X-Rewrite-Mode') !== 'rules' || count < 1 || changed + skipped > count) {
     throw new Error('服务器返回了无效的文件，请稍后重试。')
   }
-  const blob = await response.blob()
+  const manifest: ArchiveEntry[] = []
+  let blob: Blob
+  if (response.headers.has('X-Manifest-Bytes')) {
+    const prefix = metric('X-Manifest-Bytes')
+    const bytes = await response.arrayBuffer()
+    try {
+      if (!/\.zip$/i.test(file.name) || !prefix || prefix >= bytes.byteLength) throw Error()
+      const rows = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes, 0, prefix)))
+      if (!Array.isArray(rows) || rows.length !== count || rows.length > 2000 ||
+        rows.some(r => !r || typeof r.path !== 'string' || typeof r.status !== 'string' || !r.rules ||
+          typeof r.rules !== 'object' || Object.values(r.rules).some(n => !Number.isSafeInteger(n))) ||
+        rows.filter(r => r.status === 'changed').length !== changed ||
+        rows.filter(r => r.status !== 'changed' && r.status !== 'unchanged').length !== skipped) throw Error()
+      manifest.push(...rows)
+    } catch { throw new Error('ZIP 文件清单不完整，请重新处理。') }
+    blob = new Blob([bytes.slice(prefix)], { type: 'application/zip' })
+  } else blob = await response.blob()
   if (blob.size !== metric('X-Output-Size')) throw new Error('文件传输不完整，请重试。')
   return {
-    count, changed, skipped, blob,
+    count, changed, skipped, blob, manifest,
     structure: readRefactors(response.headers),
     reason: response.headers.get('X-Rewrite-Reason') || '',
     encoding: response.headers.get('X-Source-Encoding') || 'utf-8',

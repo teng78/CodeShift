@@ -36,10 +36,21 @@ with no network, read-only root filesystem, non-root UID, tight cgroup limits an
 
 ## Credentials
 
-The shipped application has no paid provider and does not need an API key. `.env.example` contains
-only non-secret configuration. Do not add real keys to `.env`, Git, test fixtures, rule files, logs or
-frontend variables. If an external AI provider is added later, use OS keyring/container secrets,
-display only configured/not-configured status, and send only redacted truncated diagnostics.
+The rule-based workspaces and legacy explanation provider require no API key. Optional model
+review uses a credential supplied by the visitor. The UI keeps it in page memory and previews the
+destination, instructions, and selected text before each call. Do not put real keys in build
+variables, Git, test fixtures, rule files, URLs, analytics, or logs.
+
+The cloud relay accepts only supported provider IDs and validated Alibaba workspace labels.
+It forwards the supplied bearer header and review messages to the selected HTTPS service.
+It does not follow redirects or retry requests. Its errors omit upstream bodies and submitted
+data. Operators must disable header/body capture in any additional proxies, tracing or error
+reporting systems. Visitors must trust the host and chosen provider and remove private data
+from the text they send. Treat review suggestions as untrusted text and verify them before use.
+
+Ollama and custom compatible APIs use a direct browser connection. Restrict allowed origins
+to trusted sites and check any forwarding rules of a local model server. The website does not
+make server-side requests to user-specified URLs. See [review scope and limitations](AI.md).
 
 ## Reporting a vulnerability
 

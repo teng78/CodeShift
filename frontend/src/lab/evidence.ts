@@ -19,19 +19,24 @@ const units: Record<string, [string, number]> = {
   V: ['V', 1], mV: ['V', 1e-3], A: ['A', 1], mA: ['A', 1e-3], s: ['s', 1], ms: ['s', 1e-3],
   Hz: ['Hz', 1], kHz: ['Hz', 1e3], MHz: ['Hz', 1e6], Ω: ['Ω', 1], kΩ: ['Ω', 1e3],
   '℃': ['℃', 1], '°C': ['℃', 1], '%': ['%', 1],
+  ns: ['s', 1e-9], GHz: ['Hz', 1e9], 'MΩ': ['Ω', 1e6], kV: ['V', 1e3],
 }
-const value = String.raw`([+\-−]?\d{1,12}(?:\.\d{1,10})?)\s*(mV|V|mA|A|ms|s|MHz|kHz|Hz|kΩ|Ω|℃|°C|%)`
-const trend = new RegExp(String.raw`(?:从|由)\s*${value}\s*(上升|升高|增加|增大|升|下降|降低|减少|减小|降)(?:到|至)\s*${value}(?![a-zA-Z0-9/·²³]|\s*(?:±|[~～]|[+]/-))`, 'gu')
+for (const prefix of ['μ', 'µ', 'u']) {
+  for (const unit of ['s', 'V', 'A']) units[prefix + unit] = [unit, 1e-6]
+}
+const value = String.raw`([+\-−]?\d{1,12}(?:\.\d{1,10})?)\s*(${Object.keys(units).join('|')})`
+const trend = new RegExp(String.raw`(?:从|由)\s*${value}\s*(上升|升高|增加|增大|升|下降|降低|减少|减小|降)(?:到|至)\s*${value}(?![a-zA-Z0-9²³]|\s*(?:[/·±~～]|[+]/-))`, 'gu')
 const number = (s: string) => Number(s.replace('−', '-'))
 
 function directionWarnings(text: string) {
   const notes: string[] = []
   for (const m of text.matchAll(trend)) {
-    if (/(?:没有|未|不|并非|并非由|不会|并未|可能|假设|若|如果)\s*$/u.test(text.slice(Math.max(0, m.index - 6), m.index))) continue
+    const prefix = text.slice(Math.max(0, m.index - 48), m.index).split(/[，。；！？,\n]/u).at(-1)!
+    if (/(?:没有|未|不|并非|不会|可能)\s*$|假设|假如|若|如果|例如|举例|设想/u.test(prefix)) continue
     const [, a, u, verb, b, v] = m
     if (units[u][0] !== units[v][0]) continue
     const from = number(a) * units[u][1], to = number(b) * units[v][1]
-    if (Math.abs(to - from) < 1e-10 * Math.max(Math.abs(to), Math.abs(from), 1)) continue
+    if (Math.abs(to - from) <= 1e-10 * Math.max(Math.abs(to), Math.abs(from))) continue
     if ((to > from) === /[升增]/u.test(verb)) continue
     notes.push('读数与变化方向不符。' + b + ' ' + v + (to > from ? ' 高于 ' : ' 低于 ') + a + ' ' + u + '，请核对“' + verb + '”或原始读数。')
     if (notes.length === 5) break
@@ -42,7 +47,10 @@ function directionWarnings(text: string) {
 export function inspectLine(source: string, evidence: boolean) {
   const text = source.replace(/“[^“”]*”|「[^「」]*」|『[^『』]*』|‘[^‘’]*’|"[^"]*"|《[^《》]*》/gu, ' ')
   const shifts = /我们/u.test(text) && /我(?!们|国|方|校|省|院|市)/u.test(text)
-  return { keepSpeaker: otherActor.test(text) || shifts, notes: evidence ? directionWarnings(text) : [] }
+  const notes = evidence ? directionWarnings(text) : []
+  if (evidence && /仿真(?:结果|波形|数据)?\s*(?:充分|直接|可以|即可|已|就能|就)?(?:证明|表明|证实|说明|验证了?)\s*[，,]?\s*(?:该|本次|本|此|FPGA|\s)*(?:上板|实板|硬件|板级)(?:验证|测试|实验|功能)?(?:已经|已|全部|均|完全|了|都)*(?:通过|成功|正确|正常)/iu.test(text))
+    notes.push('仿真不能替代上板实测。请对照板卡操作和实际观察，区分仿真结果与预期现象。')
+  return { keepSpeaker: otherActor.test(text) || shifts, notes }
 }
 export type LineContext = ReturnType<typeof inspectLine>
 

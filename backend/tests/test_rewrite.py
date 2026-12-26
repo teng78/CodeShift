@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import stat
 import zipfile
 from urllib.parse import quote
@@ -31,6 +32,31 @@ def bundle(items):
         for name, data in items:
             z.writestr(name, data)
     return archive.getvalue()
+
+
+def test_zip_manifest_is_opt_in_and_separate_from_download(client):
+    data = bundle(
+        [
+            ("课设/add.py", b"def add(a,b):\n    value=a+b\n    return value\n"),
+            ("keep.py", b"print(1)\n"),
+            ("broken.py", b"def add(:\n    return 1\n"),
+            ("big.py", b"#" * 524289),
+            ("notes.txt", b"kept attachment"),
+        ]
+    )
+    raw = upload(client, "demo.zip", data, refactors="all")
+    assert raw.status_code == 200
+    assert "x-manifest-bytes" not in raw.headers
+    result = upload(client, "demo.zip", data, refactors="all", include_manifest=True)
+    length = int(result.headers["x-manifest-bytes"])
+    assert result.content[length:] == raw.content
+    assert int(result.headers["x-output-size"]) == len(raw.content)
+    items = json.loads(result.content[:length])
+    assert [r["path"] for r in items] == ["课设/add.py", "keep.py", "broken.py", "big.py"]
+    assert [r["status"] for r in items] == ["changed", "unchanged", "syntax", "limit"]
+    assert items[0]["rules"] == {"inline": 1}
+    assert b"print(1)" not in result.content[:length]
+    assert "x-manifest-bytes" not in upload(client, "a.py", b"x=1", include_manifest=True).headers
 
 
 @pytest.mark.parametrize(

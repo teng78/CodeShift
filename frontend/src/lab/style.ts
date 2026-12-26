@@ -8,6 +8,8 @@ export type Options = {
   concise: boolean
   evidence: boolean
   course?: Course
+  paper?: boolean
+  direct?: boolean
   protectedTerms?: string[]
   edits?: Record<number, string>
   adopted?: number[]

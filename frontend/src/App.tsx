@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
+import { AssistantProvider } from './ai/Assistant'
 
 const Workspace = lazy(() => import('./rewrite/Workspace'))
 const LabWorkspace = lazy(() => import('./lab/LabWorkspace'))
@@ -9,10 +10,11 @@ const previousRoutes = ['check', 'new', 'runs', 'history', 'rules']
 export default function App() {
   return (
     <Suspense fallback={<main role="status">正在加载工作区…</main>}>
-      <Routes>
+      <AssistantProvider><Routes>
         <Route index element={<Workspace />} />
         <Route path="lab" element={<LabWorkspace />} />
-        <Route path="humanities" element={<Humanities />} />
+        <Route path="humanities" element={<Humanities key="humanities" />} />
+        <Route path="paper" element={<Humanities key="paper" paper />} />
         {previousRoutes.map(path =>
           <Route key={path} path={path + '/*'} element={<Navigate to="/" replace />} />
         )}
@@ -23,7 +25,7 @@ export default function App() {
             <Link className="button" to="/">返回首页</Link>
           </main>
         } />
-      </Routes>
+      </Routes></AssistantProvider>
     </Suspense>
   )
 }

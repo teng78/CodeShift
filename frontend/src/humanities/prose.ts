@@ -1,5 +1,6 @@
 import type { Change, Options } from '../lab/style'
 import { ContextReview } from './context'
+import { polishPaper } from '../paper/polish'
 
 export type Course = 'reading' | 'party' | 'practice' | 'general'
 type Rule = [RegExp, string]
@@ -144,6 +145,7 @@ export class HumanitiesEditor {
     if (this.references || !before.trim() || (!this.hasOpenQuote && /^\s*>/u.test(before))) return empty
     const { masked, spans } = this.shield(before)
     if (/[\uE000\uE001]/u.test(before)) return empty
+    if (this.options.paper) return polishPaper(before, masked, spans, this.options, glyphs)
     const hints: { broad?: string; feeling?: string; plan?: string } = {}
     const notes = new Set<string>(), reasons = new Set<string>()
     const options = this.options

@@ -8,6 +8,15 @@
   padding: 30px clamp(26px, 2.6vw, 36px);
 }
 .lab .cs-drop { margin-block: 20px; min-height: 254px; }
+.lab-paste { margin-inline: auto 11px; }
+.lab-paste-dialog { width: min(94vw, 660px); }
+.lab-paste-dialog textarea {
+  width: 100%; min-height: min(320px, 45dvh); margin: 16px 0; resize: vertical;
+  background: var(--cs-drop); color: var(--cs-ink); border: 1px solid var(--cs-dash);
+  border-radius: 10px; font: inherit; line-height: 1.9; padding: 12px;
+}
+.lab-paste-dialog textarea:focus { outline: 2px solid var(--cs-blue); outline-offset: 2px; }
+.lab-paste-dialog [role="alert"] { color: var(--cs-error); }
 .lab .cs-state strong { padding-inline: 25px; }
 .lab .cs-drop:has(.cs-state)::before { opacity: .16; }
 .lab .cs-drop::before {

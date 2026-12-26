@@ -8,6 +8,7 @@ import { LanguageMarks } from './Artwork'
 import Settings from './Settings'
 import { selectedRules } from './rules'
 import SiteChrome from './SiteChrome'
+import { Assistant } from '../ai/Assistant'
 import Outcome from './Outcome'
 
 export default function Workspace() {
@@ -129,7 +130,7 @@ export default function Workspace() {
           </div> : !file ? <button className="cs-pick" type="button" disabled={!formats} onClick={() => input.current?.click()}>
             <img src="/upload.svg" alt="" draggable={false} width="200" height="143" />
             <strong>{dragging ? '松开即可选择文件' : <>拖拽文件到这里，或<span>点击上传</span></>}</strong>
-            <small>{formats ? '支持单个代码文件或 ZIP，最大 ' + sizeLabel(formats.max_bytes) : '正在获取支持的格式…'}</small>
+            <small>{formats ? '单份源码 ≤ ' + sizeLabel(formats.max_source_bytes) + ' · ZIP ≤ ' + sizeLabel(formats.max_bytes) : '正在获取支持的格式…'}</small>
           </button> : <div className="cs-state" aria-live="polite">
             {!busy && <button type="button" aria-label="移除文件" className="cs-icon cs-remove"
               onClick={() => { setFile(undefined); setResult(undefined); setError('') }}><X /></button>}
@@ -150,7 +151,9 @@ export default function Workspace() {
         </div>
         {error && <div className="cs-error" role="alert"><CircleAlert />{error}</div>}
         <div className="cs-formats">
-          <LanguageMarks />
+          {single && file && !busy ? <Assistant source={() => ({
+            area: 'code', file: result?.changed ? new File([result.blob], file.name) : file, revised: !!result?.changed,
+          })} /> : <LanguageMarks />}
           <button type="button" className="cs-text" onClick={showFormats}>更多格式</button>
         </div>
       </section>

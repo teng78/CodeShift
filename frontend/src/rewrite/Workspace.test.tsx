@@ -213,7 +213,7 @@ it('按语言与强度展示可选的结构规则，提交所选规则并显示�
   expect(toggle).toBeDisabled()
   expect(toggle).not.toBeChecked()
   await userEvent.click(screen.getByRole('radio', { name: '标准' }))
-  await userEvent.click(screen.getByRole('button', { name: '选择结构规则' }))
+  await userEvent.click(screen.getByRole('button', { name: /^选择结构规则 · \d+ 项规则$/ }))
   expect(screen.queryByText('合并连续位段')).toBeNull()
   expect(screen.getByRole('checkbox', { name: '生成列表推导式' })).toBeDisabled()
   await userEvent.click(screen.getByRole('button', { name: '切换到深度' }))
@@ -242,4 +242,30 @@ it('ZIP 显示结构改写分类统计，兼容没有新响应头的服务', asy
   expect(screen.getByText('合并连续位段 × 2')).toBeVisible()
   expect(screen.getByText('直接返回表达式 × 3')).toBeVisible()
   expect(screen.queryByRole('button', {name:'查看改动'})).toBeNull()
+})
+
+it('ZIP 清单可按文件名、状态筛选，下载内容不含清单', async () => {
+  const input = await mount(async request => {
+    expect((request.body as FormData).get('include_manifest')).toBe('true')
+    const prefix = JSON.stringify([
+      {path:'课程/main.py',status:'changed',rules:{inline:1}},
+      {path:'课程/old.py',status:'syntax',rules:{}},
+      {path:'ok.py',status:'unchanged',rules:{}},
+    ])
+    return new Response(prefix + 'ZIP', {headers:{
+      'X-Manifest-Bytes':String(new TextEncoder().encode(prefix).length),
+      'X-Code-Files':'3','X-Changed-Files':'1','X-Skipped-Files':'1','X-Rewrite-Mode':'rules','X-Output-Size':'3',
+    }})
+  })
+  await userEvent.upload(input,new File(['zip'],'demo.zip'))
+  await userEvent.click(screen.getByText('开始处理'))
+  await userEvent.click(await screen.findByText('查看明细'))
+  expect(screen.getByText('课程/main.py')).toBeVisible()
+  expect(screen.getByText('直接返回表达式 × 1')).toBeVisible()
+  await userEvent.click(screen.getByText('已跳过 1'))
+  expect(screen.getByText('课程/old.py')).toBeVisible()
+  expect(screen.queryByText('ok.py')).toBeNull()
+  await userEvent.type(screen.getByRole('searchbox'),'main')
+  expect(screen.getByText('没有匹配的文件。')).toBeVisible()
+  expect((vi.mocked(URL.createObjectURL).mock.calls.at(-1)?.[0] as Blob).size).toBe(3)
 })

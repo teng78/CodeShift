@@ -133,7 +133,7 @@ export function rewriteTex(bytes: Uint8Array, options: Options, excluded: number
     if (breaks) flushLine(end)
     else if (body && !options.course) {
       // Only read a literal measurement across math delimiters. Never write into math.
-      const measurement = raw.match(/^\$\s*([+−-]?[\d.]+)(?:\s|\\,)*\\?(?:mathrm\{)?([a-zA-ZΩ℃]+)\}?\s*\$$/u)
+      const measurement = raw.match(/^\$\s*([+−-]?[\d.]+)(?:\s|\\,)*\\?(?:mathrm\{)?([a-zA-ZΩ℃μµ]+)\}?\s*\$$/u)
       contextText += measurement ? measurement[1] + ' ' + measurement[2] : '…'
     }
     line += breaks

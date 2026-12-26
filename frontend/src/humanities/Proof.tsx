@@ -116,7 +116,9 @@ export default function Proof({ file, result, proposals, busy, personalText, err
     {error && <p role="alert">{error}</p>}
     {invalid && <p role="alert">修改后请保留至少一个有效字符，或取消采纳对应段落。</p>}
     {result.warnings.map((w, index) => <p key={index} className="arts-warning">{w}</p>)}
-    {!proposals.length ? <p className="arts-empty">未找到可改写或需要核对的内容。可返回原稿调整选项，也可直接下载原文件。</p>
+    {!proposals.length ? <p className="arts-empty">{result.comparison?.patterns?.length
+      ? '没有自动改写的段落。可以展开上方的高频句式，按位置核对原稿。'
+      : '未找到可改写或需要核对的内容。可返回原稿调整选项，也可直接下载原文件。'}</p>
       : <fieldset disabled={busy}>
         <div className="arts-bulk">
           <button aria-pressed={active === 'all'} onClick={() => setFilter('all')}>全部 {proposals.length}</button>

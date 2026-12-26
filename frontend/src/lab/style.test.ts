@@ -110,3 +110,21 @@ it('仅提醒从仿真直接推出上板通过的断言，区分预期、实测�
     expect(inspectLine(text, true).notes).toEqual([])
   }
 })
+it.each([
+  '仿真结果与设计预期相符，所以可以确认该硬件已通过测试。',
+  '仿真正常，因此断定实物系统工作正常。',
+  '仿真波形符合预期，由此可认定电路板测试已通过。',
+])('识别仿真代替硬件验证的推断 %s', text => {
+  expect(inspectLine(text, true).notes.join()).toContain('仿真不能替代')
+  expect(inspectLine(text, false).notes).toEqual([])
+})
+it.each([
+  '仿真符合预期，随后完成上板测试，硬件已通过测试。',
+  '仿真波形符合预期，因此无法确认实物电路已通过测试。',
+  '仿真正常，因此需确认硬件是否已通过测试。',
+  '假如仿真结果表明硬件正常，还要到现场核对。',
+  '仿真结果表明硬件测试通过率偏低。',
+  '“仿真结果正常，因此可以确认硬件测试已通过。”',
+])('不把实测、假设、通过率或引文视为以仿真替代实测 %s', text => {
+  expect(inspectLine(text, true).notes).toEqual([])
+})

@@ -94,6 +94,17 @@
 }
 .local-summary > div { flex-wrap: wrap; gap: 8px 22px; }
 .local-summary .local-label { font-weight: 620; color: var(--cs-ink); }
+.local-patterns summary { cursor: pointer; font-weight: 600; color: var(--cs-blue); }
+.local-patterns p { margin: 6px 0; }
+.local-patterns ul { margin: 0; padding: 0; list-style: none; }
+.local-patterns li {
+  display: grid;
+  grid-template-columns: minmax(175px, 1.1fr) minmax(94px, .6fr) 2fr;
+  gap: 12px;
+  padding: 5px 0;
+  border-top: 1px solid var(--cs-stroke);
+}
+.local-patterns li b { color: var(--cs-ink); font-weight: 600; }
 .local-label .lucide { color: var(--cs-blue); }
 .local-count { gap: 6px; }
 .local-count b { font-size: 15px; color: var(--cs-ink); font-weight: 620; }

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ArrowRight, BookOpenCheck, ChevronDown, FileDown, ListChecks } from 'lucide-react'
 import type { Result } from '../lab/client'
 import type { Row } from '../lab/style'
-import { comparisonReport, distinctLevels, method } from './report'
+import { comparisonReport, distinctLevels, method, patternMethod } from './report'
 import { levelNames, type Level } from './types'
 
 function Counts({ label, values }: { label: string; values: { before: number; after: number } }) {
@@ -34,6 +34,15 @@ export function LocalSummary({ result, name, dirty }: { result: Result; name: st
       {!dirty && <button type="button" onClick={report}><FileDown />导出比对记录</button>}
     </div>
     {dirty && <div className="local-tip">显示上次应用的结果。应用选择后将重新比对。</div>}
+    {!!stats.patterns?.length && <details className="local-tip local-patterns">
+      <summary>高频句式 · {stats.patterns.length} 类</summary>
+      <p>{patternMethod}</p>
+      <ul>{stats.patterns.map(item => <li key={item.label}>
+        <span>{item.label}</span>
+        <b>{item.before} → {item.after} 次</b>
+        <span>{item.locations.join('、') || '修改稿中未出现'}</span>
+      </li>)}</ul>
+    </details>}
     {stats.additional && <details className="local-tip">
       <summary>改写后另有 {stats.additionalCount} 处与前文重复，可核对前面的写法{stats.additionalCount! > 100 && '（列出前 100 处）'}</summary>
       {stats.additional.map(({ where, match }, i) =>

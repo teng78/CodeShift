@@ -5,7 +5,7 @@ type Rule = { id: string; title: string; detail: string; example: string; deep?:
 export const rules: Rule[] = [
   { id: 'inline', title: '直接返回表达式', detail: '省去只用于返回的临时变量。', example: 'return a + b' },
   { id: 'boolean', title: '简化布尔返回', detail: '将返回真假的两个分支合成一个判断。', example: 'return x > 0' },
-  { id: 'range', title: '精简 range 参数', detail: '省略默认起点 0 和步长 1。', example: 'range(0, n, 1) → range(n)' },
+  { id: 'range', title: '精简 range 参数', detail: '省略默认起点 0 和步长 1，支持简单的 len 调用。', example: 'range(0, len(items), 1) → range(len(items))' },
   { id: 'update', title: '简化循环更新', detail: '将循环计数器的加减改成复合赋值。', example: 'i = i + 2 → i += 2' },
   { id: 'slice', title: '合并连续位段', detail: '合并同一输入总线上按降序相邻的位段。', example: '{a[7:4], a[3:0]} → a[7:0]' },
   { id: 'repeat', title: '压缩重复拼接', detail: '使用 Verilog 的重复拼接运算符。', example: '{s, s, s, s} → {4{s}}' },

@@ -1,5 +1,6 @@
 import type { Change, Options } from '../lab/style'
 import { ProseShield } from './shield'
+import { trackPatterns } from './patterns'
 import { matchLength, referenceLimit, type Comparison, type Hits, type Level, type Match } from './types'
 
 const bodyLimit = 180_000
@@ -13,7 +14,11 @@ class Index {
   private shield: ProseShield
   offset = 0
   limited = false
-  constructor(options: Options) { this.shield = new ProseShield(options) }
+  private observe?: (masked: string, where: string) => void
+  constructor(options: Options, observe?: (masked: string, where: string) => void) {
+    this.shield = new ProseShield(options)
+    this.observe = observe
+  }
 
   where(position: number) {
     let low = 0, high = this.starts.length
@@ -27,6 +32,7 @@ class Index {
 
   scan(text: string, where: string, reference?: Index, preview = false): Hits {
     const { masked } = (preview ? this.shield.copy() : this.shield).mask(text)
+    if (!preview && masked) this.observe?.(masked, where)
     if (masked.length < matchLength) return {}
     const internal = new Coverage(), external = new Coverage()
     const trial = preview ? new Map<string, number>() : undefined
@@ -106,8 +112,9 @@ export class ComparisonTracker {
   readonly stats: Comparison = { internal: { before: 0, after: 0 }, limited: false }
 
   constructor(options: Options) {
-    this.before = new Index(options)
-    this.after = new Index(options)
+    const patterns = options.paper && options.evidence ? trackPatterns(this.stats) : undefined
+    this.before = new Index(options, patterns?.('before'))
+    this.after = new Index(options, patterns?.('after'))
     const reference = options.local?.reference
     if (reference?.trim()) {
       if (reference.length > referenceLimit) throw new Error('对照材料过长，请分段比对。')

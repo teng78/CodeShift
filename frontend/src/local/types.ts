@@ -9,7 +9,9 @@ export type Variant = { after: string; reasons: string[] }
 export type Versions = Record<Level, Variant>
 export type Match = { count: number; excerpt: string; where: string }
 export type Hits = { internal?: Match; reference?: Match }
+export type RecurringPattern = { label: string; before: number; after: number; locations: string[] }
 export type Comparison = {
+  patterns?: RecurringPattern[]
   internal: { before: number; after: number }
   reference?: { before: number; after: number }
   limited: boolean

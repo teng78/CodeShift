@@ -2,6 +2,8 @@ import type { Result } from '../lab/client'
 import type { Row } from '../lab/style'
 import { type ChoiceMap, type Level, matchLength } from './types'
 
+export const patternMethod = '列出原稿或修改稿中出现至少 3 次的常见句首词和并列句式，最多列出修改稿中的前 3 个位置。转折、举例和有意排比可以保留。'
+
 export const method = '逐段比对连续 ' + matchLength + ' 个及以上相同汉字、字母或数字，忽略空格，在标点处断开，跳过纯数字、引文和保护词。文内重复从第二处起计。同一位置在每项中只计一次。仅比较可处理的正文和你提供的对照稿，不能代表全网或学校查重率。'
 
 export function pinChoices(rows: Row[], level: Level, choices: ChoiceMap): ChoiceMap {
@@ -55,6 +57,12 @@ export function comparisonReport(name: string, result: Result) {
   const lines = ['CodeShift 本机比对记录', name, '', method, '',
     '文内重复  ' + comparison.internal.before + ' → ' + comparison.internal.after + ' 字']
   if (comparison.reference) lines.push('对照稿重合  ' + comparison.reference.before + ' → ' + comparison.reference.after + ' 字')
+  if (comparison.patterns?.length) {
+    lines.push('', '高频句式', patternMethod)
+    for (const item of comparison.patterns)
+      lines.push(item.label + '  ' + item.before + ' → ' + item.after + ' 次  ' + item.locations.join('、'))
+    lines.push('')
+  }
   lines.push(...warnings)
   if (comparison.additional) {
     lines.push('', '改写前文后新增重合 ' + comparison.additionalCount + ' 处，最多列出 100 处')

@@ -8,7 +8,7 @@ export type Insight = Source & {
   suggestion?: string
   summary?: string
 }
-type Vote = Source & { total: number; yes?: number; no?: number; topic?: string }
+type Vote = Source & { total: number; yes?: number; no?: number; topic?: string; willing?: boolean }
 type Passage = Source & { key: string; anchors: string; pairs: Set<string> }
 type Hints = { broad?: string; feeling?: string; plan?: string }
 
@@ -18,9 +18,10 @@ const clip = (s: string) => s.length > 154 ? s.slice(0, 150) + '…' : s
 const count = '(\\d{1,6}|[零一二两三四五六七八九十]{1,3})\\s*(?:人|名|位)'
 const sample = new RegExp('(?:访谈|采访|调查|走访|询问|访问|调研|受访|共计|共有|共)(?:了|过)?\\s*' + count, 'u')
 const participants = new RegExp(count + '(?:同学|居民|学生|受访者|参与者|用户)?(?:中|参与|参加|接受了?访谈|进行了?(?:访谈|调查|采访|走访))', 'u')
-const opinion = new RegExp(count + '(?:同学|受访者|学生|居民)?(?:都|均|表示)?(支持|赞成|同意|反对|不同意|不赞成)([^，。！？；、\\n]{0,48})', 'gu')
+const opinion = new RegExp(count + '\\s*(?:同学|受访者|学生|居民)?(?:都|均|表示)?(支持|赞成|同意|反对|不同意|不赞成|愿意|不愿意)([^，。！？；、\\n]{0,48})', 'gu')
 const unanimous = /(?:^|[。；，,：:])\s*(?:其中)?(?:全部|全体|所有)(?:受访者|同学|人|被访者)?(?:都|均)?(?:支持|赞成|同意)([^，。！？；、\n]{2,48})/u
 const claimPattern = /(?:大家一致认为|所有人都认为|受访者一致认为|全体受访者认为|大家都认为|所有人都支持|大家一致支持)(?:应该|应当|可以|要|需|应)?([^，。！？；、\n]{2,48})/u
+export const groupClaim = /(?:^|(?<=[。；，,：:]))\s*(?:全部|全体|所有)(?:受访者|被访者|受访同学|受访学生|参与者)(?:都|均|一致)?(?:支持|赞成|同意)([^，。！？；、\n]{2,48})/u
 const hypothesis = /如果|假如|假设|倘若|设想|举例|例如|假定|计划|预计|拟(?:于|访谈|调查)|打算|可能有|并非|并没有|并未|并不|不是|没有|未必|未能|[？?]|[户家份]支持|[户家份]反对/u
 const newGroup = /第[一二三四五六七八九十\d]+(?:轮|批|组|次调查)|另(?:外)?一[批组轮班]|新一轮|不同班级|下一轮|另一(?:次|个班)|换到|重新调查|转而调查|[一二三四五六七八九十甲乙丙丁A-Za-z\d]班/u
 const detailPattern = /再读|重读|注意到|我发现|我原以为|我原本|我记得|我在.{0,18}写下|这次却|第一次|我试着|他摇摇头|我把|我记录|我等了/u
@@ -47,17 +48,26 @@ function extractVote(s: string, here: Source, previous?: Vote): Vote | undefined
   if (records.length > 2 || /约\s*\d|至少|最多|至多|多选|可重复|约有|不到|超过|其余问题|另外有/u.test(s)) return base
   if (all && !records.length) return { ...base, yes: total, topic: compact(all[1]) }
   let yes: number | undefined, no: number | undefined, topic = ''
+  const willing = records[0]?.[2].endsWith('愿意')
   for (const item of records) {
+    if (item[2].endsWith('愿意') !== willing) return base
     const subject = compact(item[3])
     if (topic && subject && subject !== topic) return base
     topic ||= subject
-    const disagree = /反对|不同意|不赞成/u.test(item[2])
+    const disagree = /反对|不同意|不赞成|不愿意/u.test(item[2])
     if (disagree ? no !== undefined : yes !== undefined) return base
     if (disagree) no = amount(item[1])
     else yes = amount(item[1])
   }
   if ((yes !== undefined && !Number.isFinite(yes)) || (no !== undefined && !Number.isFinite(no))) return base
-  return { ...base, yes, no, topic }
+  return { ...base, yes, no, topic, willing }
+}
+
+function affirmativeRate(s: string, willing?: boolean) {
+  const explicit = /(?:^|[。！？；，])\s*([^，。！？；、\s]{2,48})的(?:支持|赞成|同意)率(?:为|是|达)\s*(\d{1,3}(?:\.\d{1,2})?)\s*[%％](?!\s*(?:以上|以下|左右|以内|至|[~～—-]))/u.exec(s)
+  if (explicit && !willing) return { topic: explicit[1], value: explicit[2] }
+  const share = /(?:^|[。！？；，])\s*(愿意|支持|赞成|同意)([^，。！？；、\s]{2,48}?)的(?:同学|居民|学生|人|受访者|参与者)(?:人数)?占(?:全体)?(?:受访者|被访者|受访总人数|总人数|样本总数)(?:的)?\s*(\d{1,3}(?:\.\d{1,2})?)\s*[%％](?!\s*(?:以上|以下|左右|以内|至|[~～—-]))/u.exec(s)
+  if (share && (share[1] === '愿意') === Boolean(willing)) return { topic: share[2], value: share[3] }
 }
 
 function passage(here: Source): Passage | undefined {
@@ -138,8 +148,13 @@ export class ContextReview {
       if (safe || /访谈|采访|调查|支持|反对|赞成|一致/u.test(s)) this.vote = undefined
       return
     }
-    const facts = s.split(claimPattern, 1)[0]
-    const next = extractVote(facts, here, this.vote)
+    // A conclusion must not replace the preceding head counts with an
+    // inferred unanimous vote. A new sample can still report unanimity.
+    const originalClaim = claimPattern.exec(s)
+    const claim = originalClaim ?? groupClaim.exec(s)
+    const facts = claim ? s.slice(0, claim.index) : s
+    const allInOne = claim && !originalClaim && sample.test(facts) && !facts.match(opinion)
+    const next = extractVote(allInOne ? s : facts, here, this.vote)
     if (next !== this.vote) this.voteAge = 0
     this.vote = next
     if (!next) return
@@ -151,20 +166,19 @@ export class ContextReview {
       this.vote = undefined
       return
     }
-    const rate = /(?:^|[。！？；，])\s*([^，。！？；、\s]{2,48})的(?:支持|赞成|同意)率(?:为|是|达)\s*(\d{1,3}(?:\.\d{1,2})?)\s*[%％]/u.exec(s)
-    if (rate && yes !== undefined && rate[1] === topic && sum === total) {
-      const precision = rate[2].split('.')[1]?.length ?? 0
+    const rate = affirmativeRate(s, next.willing)
+    if (rate && yes !== undefined && rate.topic === topic && sum === total) {
+      const precision = rate.value.split('.')[1]?.length ?? 0
       const expected = 100 * yes / total
-      if (Math.abs(expected - Number(rate[2])) > 0.5 * 10 ** -precision) {
+      if (Math.abs(expected - Number(rate.value)) > 0.5 * 10 ** -precision) {
         change.insight = { kind: 'conflict', title: '比例与人数不符', where, source }
         const rounded = Number(expected.toFixed(2))
-        change.notes.push(yes + ' 人支持，共 ' + total + ' 人，按人数计算的比例为' +
+        change.notes.push(yes + (next.willing ? ' 人表示愿意' : ' 人支持') + '，共 ' + total + ' 人，按人数计算的比例为' +
           (rounded === expected ? ' ' : '约 ') + rounded + '%。请核对统计口径或原始记录。')
         return
       }
     }
-    if (!broad) return
-    const claim = claimPattern.exec(s)
+    if (!broad || next.willing || allInOne) return
     if (!claim || /^(?:不|没|无|未|反对)/u.test(claim[1])) return
     const subject = compact(claim[1])
     if (!topic && no && no > 0) {

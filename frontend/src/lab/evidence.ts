@@ -44,11 +44,25 @@ function directionWarnings(text: string) {
   return notes
 }
 
+// Require a direct inference, not just a successful simulation and a later
+// hardware test in the same sentence. Keep hypothetical outcomes separate.
+const simulation = /仿真(?:结果|波形|数据|测试)?\s*(?:(?:符合(?:设计)?预期|正确|正常|通过|成功|与(?:设计)?预期(?:相符|一致))\s*[，,]\s*(?:因此|所以|由此|因而|据此|这就|这也|这))?\s*(?:就能|可以|可|即可|已|就)?(?:充分|直接)?(?:确认|断定|认定|证明|表明|证实|说明|验证)了?\s*[，,]?\s*/giu
+const hardwareResult = /^(?:该|本次|本|此)?(?:FPGA\s*)?(?:实物(?:电路|系统|样机)?|硬件(?:电路|系统)?|实板|上板|板级|电路板)(?:验证|测试|实验|功能)?(?:已经|已|全部|均|完全|了|都){0,3}(?:通过|成功|正确|(?:工作|运行)?正常)(?!与否|率|的(?:可能|概率)|吗|[？?])/iu
+
+function infersHardware(text: string) {
+  for (const claim of text.matchAll(simulation)) {
+    const prefix = text.slice(Math.max(0, claim.index - 32), claim.index).split(/[。！？；\n]/u).at(-1)!
+    if (/假设|假如|如果|若|不能|无法|并非|不足以|并不|未能|并未|不应|不代表|不能说|例如|举例/u.test(prefix)) continue
+    if (hardwareResult.test(text.slice(claim.index + claim[0].length))) return true
+  }
+  return false
+}
+
 export function inspectLine(source: string, evidence: boolean) {
   const text = source.replace(/“[^“”]*”|「[^「」]*」|『[^『』]*』|‘[^‘’]*’|"[^"]*"|《[^《》]*》/gu, ' ')
   const shifts = /我们/u.test(text) && /我(?!们|国|方|校|省|院|市)/u.test(text)
   const notes = evidence ? directionWarnings(text) : []
-  if (evidence && /仿真(?:结果|波形|数据)?\s*(?:充分|直接|可以|即可|已|就能|就)?(?:证明|表明|证实|说明|验证了?)\s*[，,]?\s*(?:该|本次|本|此|FPGA|\s)*(?:上板|实板|硬件|板级)(?:验证|测试|实验|功能)?(?:已经|已|全部|均|完全|了|都)*(?:通过|成功|正确|正常)/iu.test(text))
+  if (evidence && infersHardware(text))
     notes.push('仿真不能替代上板实测。请对照板卡操作和实际观察，区分仿真结果与预期现象。')
   return { keepSpeaker: otherActor.test(text) || shifts, notes }
 }

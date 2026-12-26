@@ -3,6 +3,7 @@ import type { Variant, Versions } from './types'
 import { restore } from './shield'
 import { methodAction, scholarship, workflow, type Rule } from './phrasing'
 import { arrangements, experiment, narrative } from './contexts'
+import { additions, exposition, paperOrder, parallelPredicates } from './exposition'
 
 type Edit = (reason: string, rules: readonly Rule[]) => void
 
@@ -49,6 +50,7 @@ const personal: Rule[] = [
   [/(我们|我)(?:所)?采访的([\p{Script=Han}]{2,8})当中/gu, '$1采访的$2中'],
 ]
 const reading: Rule[] = [
+  [/^(我(?:们)?)(读|读完|阅读|重读|翻阅)(\uE000)(书稿|原著|初稿|手稿|译本)?的时候(?=[，,])/gu, '$1$2$3$4时'],
   [/在(第[一二三四五六七八九十\d]+次|再次|重新)阅读(\uE000)(?:这本书|这篇文章|这部作品)?的(?:时候|过程中)/gu, '$1读$2时'],
   [/当我读到([^，。！？；\uE001]{1,16})的时候/gu, '我读到$1时'],
   [/(作者|作家)在(\uE000)这(?:本书|篇文章|部作品)(?:当|之)?中/gu, '$1在$2中'],
@@ -85,6 +87,12 @@ function applyLevel(base: Variant, options: Options, deep: boolean): Variant {
     }
     if (deep) {
       if (!caution.test(sentence) && !/[\uE000\uE001]/u.test(sentence)) {
+        if (options.paper) {
+          edit('调整研究语序', paperOrder)
+          const balanced = parallelPredicates(current)
+          if (balanced !== current) reasons.add('整理并列结构')
+          current = balanced
+        }
         edit('调整叙述顺序', arrangements)
         edit('重组句子', restructure)
       }
@@ -92,6 +100,8 @@ function applyLevel(base: Variant, options: Options, deep: boolean): Variant {
       edit('梳理过程', workflow)
       if (!options.course) edit('实验步骤', experiment)
       if (options.paper) {
+        if (options.filler) edit('精简重复衔接', additions)
+        edit('梳理论述', exposition)
         edit('研究表述', scholarship)
         edit('研究表述', academic)
       }

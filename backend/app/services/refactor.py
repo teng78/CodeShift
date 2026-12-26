@@ -430,8 +430,11 @@ def _short_range(node: Node, data: bytes) -> bytes | None:
         or node.parent.child_by_field_name("right") != node
     ):
         return None
+    # Retain len(name) byte for byte and evaluate it exactly once. Leave
+    # nested calls, attributes and non-default steps to the author.
+    stop = rb"(?:" + _ATOM + rb"|len\([ \t]*" + _NAME + rb"[ \t]*\))"
     match = re.fullmatch(
-        rb"range\(\s*(" + _ATOM + rb")\s*,\s*(" + _ATOM + rb")\s*(,\s*1\s*)?\)", _raw(node, data)
+        rb"range\(\s*(" + _ATOM + rb")\s*,\s*(" + stop + rb")\s*(,\s*1\s*)?\)", _raw(node, data)
     )
     if not match or (match[1] != b"0" and not match[3]):
         return None

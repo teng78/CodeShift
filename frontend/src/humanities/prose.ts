@@ -1,5 +1,5 @@
 import type { Change, Options } from '../lab/style'
-import { ContextReview } from './context'
+import { ContextReview, groupClaim } from './context'
 import { withVersions } from '../local/revision'
 import { ProseShield, book, protectedSpan, restore } from '../local/shield'
 import { polishPaper } from '../paper/polish'
@@ -124,11 +124,14 @@ export class HumanitiesEditor {
     if (options.person !== 'keep' && voices.includes('我') && voices.includes('我们'))
       notes.add('段内切换了第一人称。核对哪些是自己的想法，哪些是小组的共同判断。')
     if (options.evidence) {
-      const opening = masked.trimStart().match(/^[\u3400-\u9fff]{5}/u)?.[0]
+      const start = masked.trimStart()
+      const opening = start.match(/^[\u3400-\u9fff]{5}/u)?.[0] ??
+        (this.course === 'reading' ? start.match(/^[\u3400-\u9fff]{3,4}(?=[：:\uE000\uE001])/u)?.[0] : undefined)
       if (opening) {
         const count = (this.openings.get(opening) ?? 0) + 1
         this.openings.set(opening, count)
-        if (count >= 3) notes.add('已有 ' + count + ' 段以“' + opening + '”开头。可以直接从这段独有的细节写起。')
+        if (count >= 3) notes.add('已有 ' + count + ' 段以“' + opening + '”开头。' +
+          (this.course === 'reading' ? '若是有意排比，可以保留。否则可从这段独有的细节写起。' : '可以直接从这段独有的细节写起。'))
       }
       const feeling = masked.match(/受益匪浅|获益良多|收获(?:满满|颇丰|良多)|感触颇深|深受(?:启发|感动|鼓舞)|引人深思|发人深省|意味深长|陷入了(?:深深的思考|沉思)|深刻的印象|印象很深|让我久久不能平静|使我懂得了许多|具有.{0,8}意义|宝贵的精神财富|心灵的洗礼|思想(?:上)?得到.{0,6}升华|思想觉悟|坚定了.{0,6}理想信念|理论与实践相结合|重要的一课|提升了.{0,8}能力/u)?.[0]
       if (feeling && !/[\uE000\uE001]/u.test(feeling)) {
@@ -152,11 +155,14 @@ export class HumanitiesEditor {
           hints.plan = '核对行动计划。准备何时、为谁做哪件事？尚未发生的事请保留将来时。'
           notes.add(hints.plan)
         }
-      if (/(?<!并非|不是|没有|未能|不能|不足以)(?:绝大多数|所有人都|充分证明|大家一致(?:认为|支持)|大家都认为|受访者一致认为|全体受访者认为|毫无疑问|必然导致|唯一的正确|普遍认为|据(?:有关|相关)?(?:数据|统计|报道|调查)(?:显示|表明)?)/u.test(masked)) {
+      if (/(?<!并非|不是|没有|未能|不能|不足以)(?:绝大多数|所有人都|充分证明|大家一致(?:认为|支持)|大家都认为|受访者一致认为|全体受访者认为|毫无疑问|必然导致|唯一的正确|普遍认为|据(?:有关|相关)?(?:数据|统计|报道|调查)(?:显示|表明)?)/u.test(masked) ||
+          (this.course === 'practice' && groupClaim.test(masked))) {
         hints.broad = this.course === 'practice' ? '这里的判断适用于哪些人？核对调查人数、样本范围和记录日期。' : '请核对判断的依据和适用范围。引用他人的观点时可补充出处。'
         notes.add(hints.broad)
       }
-      if (/作为.{0,4}(?:AI|语言模型)|希望.{0,8}对你有所帮助|以下是.{0,15}(?:心得|报告|读后感)|如有(?:任何|其他)问题/u.test(masked))
+      if (/(?:^|[。！？])\s*我(?:是|作为)(?:一个|一名|一款|一种)?(?:人工智能(?:助手|模型)?|AI(?:助手|模型)?|(?:大(?:型)?)?语言模型|ChatGPT|DeepSeek|通义千问)(?=[。！，,、：:；]|$)/iu.test(masked))
+        notes.add('这里用模型的第一人称叙述。若在引用对话或采用拟人视角，请标明说话者。若是个人心得，请核对经历属于谁。')
+      else if (/作为.{0,4}(?:AI|语言模型)|希望.{0,8}对你有所帮助|以下是.{0,15}(?:心得|报告|读后感)|如有(?:任何|其他)问题/u.test(masked))
         notes.add('这一句像对话回复，请确认是否属于报告正文。')
     }
 

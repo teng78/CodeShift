@@ -86,7 +86,7 @@ export default function Humanities({ paper = false }: { paper?: boolean }) {
   const cancel = () => { controller.current?.abort(); controller.current = null; setBusy(false) }
 
   return <SiteChrome humanities paper={paper} reviewing={!!draft}>{() => draft
-    ? <Proof {...draft} paper={paper} terms={protectedTerms} personalText={personalText} busy={busy} error={error} onApply={process} onCancel={cancel}
+    ? <Proof {...draft} paper={paper} course={course} terms={protectedTerms} personalText={personalText} busy={busy} error={error} onApply={process} onCancel={cancel}
         onBack={() => { setDraft(undefined); setError('') }} />
     : <section className="arts-desk" aria-label={paper ? '论文润色工作区' : '文科报告工作区'}>
       <fieldset className="arts-source" disabled={busy}>
@@ -116,7 +116,7 @@ export default function Humanities({ paper = false }: { paper?: boolean }) {
           {(paste ? text.trim() : file) && <Assistant source={() => {
             const el = manuscript.current
             return {
-              area: paper ? 'paper' : 'humanities', file: sourceFile()!, terms: protectedTerms,
+              area: paper ? 'paper' : 'humanities', course: paper ? undefined : course, file: sourceFile()!, terms: protectedTerms,
               selection: el && el.selectionEnd > el.selectionStart ? { start: el.selectionStart, end: el.selectionEnd } : undefined,
             }
           }} />}

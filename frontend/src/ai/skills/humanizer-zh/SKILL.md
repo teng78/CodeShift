@@ -5,6 +5,8 @@ license: MIT
 metadata:
   title: 中文表达与作者语气
   source: https://github.com/syw2039/humanizer-zh/blob/72d73f9c8132817e21f66369de6925a659f9a6a6/SKILL.md
+  workspaces: humanities
+  primary: humanities
 ---
 
 辨认是谁在回忆、谁在发言、谁在评价。保留第一人称、具体动作、作品名、原话、日期、链接、样本数及课程术语。

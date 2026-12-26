@@ -1,8 +1,10 @@
 import type { Area } from './skills'
 import type { Selection } from './review'
+import type { Course } from '../humanities/prose'
 
 export type Source = {
   area: Area
+  course?: Course
   file: File
   terms?: string[]
   selection?: Selection

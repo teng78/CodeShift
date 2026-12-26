@@ -1,3 +1,5 @@
+import { readStream, type Transfer } from './stream'
+
 export const providers = {
   deepseek: { title: 'DeepSeek', base: 'https://api.deepseek.com', model: 'deepseek-flash' },
   openai: { title: 'OpenAI', base: 'https://api.openai.com/v1', model: 'gpt-4.1-mini' },
@@ -6,7 +8,7 @@ export const providers = {
   custom: { title: '自定义兼容接口', base: '', model: '' },
 }
 export type Provider = keyof typeof providers
-export type Config = { provider: Provider; base: string; model: string; key: string }
+export type Config = { provider: Provider; base: string; model: string; key: string; stream: boolean }
 export type ModelReply = { content: string; model?: string; tokens?: number }
 export const isDirect = (c: Config) => c.provider === 'custom' || c.provider === 'ollama'
 
@@ -18,8 +20,10 @@ export function routeNotice(config: Config) {
 
 export function createConfig(provider: Provider): Config {
   const { base, model } = providers[provider]
-  return { provider, base, model, key: '' }
+  return { provider, base, model, key: '', stream: provider !== 'custom' }
 }
+
+export const reviewTimeout = (c: Config) => isDirect(c) ? 300_000 : c.stream ? 190_000 : 110_000
 
 export function updateAddress(config: Config, base: string): Config {
   // Credentials never follow an edited service destination.
@@ -110,7 +114,8 @@ async function readResponse(response: Response) {
 export async function sendReview(
   c: Config,
   input: { system: string; content: string },
-  signal: AbortSignal
+  signal: AbortSignal,
+  update: (state: Transfer) => void = () => {}
 ): Promise<ModelReply> {
   const invalid = validateConfig(c)
   if (invalid) throw Error(invalid)
@@ -119,7 +124,7 @@ export async function sendReview(
   const body = direct
     ? {
         model,
-        stream: false,
+        stream: c.stream,
         messages: [
           { role: 'system', content: input.system },
           { role: 'user', content: input.content },
@@ -127,7 +132,9 @@ export async function sendReview(
       }
     : { model, provider: c.provider, qwen_workspace: qwenWorkspace(c), system: input.system, content: input.content }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (c.stream) headers.Accept = 'text/event-stream'
   if (c.key.trim()) headers.Authorization = 'Bearer ' + c.key.trim()
+  const message = (code: number) => statusText[code] || '模型服务暂时不可用，请检查服务状态。'
   try {
     const response = await fetch(direct ? endpoint(c) : '/api/ai/review', {
       method: 'POST',
@@ -139,13 +146,20 @@ export async function sendReview(
       headers,
       body: JSON.stringify(body),
     })
-    if (!response.ok) throw Error(statusText[response.status] || '模型服务暂时不可用，请检查服务状态。')
+    if (!response.ok) throw Error(message(response.status))
+    if (response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
+      if (direct) update({ phase: 'waiting' })
+      const result = await readStream(response, direct, update, message)
+      return { ...result, model: result.model || model }
+    }
+    update({ phase: 'waiting' })
     const data = await readResponse(response)
     const choice = direct ? data?.choices?.[0] : null
     const content = direct ? choice?.message?.content : data?.content
     if (typeof content !== 'string' || !content.trim() || (choice?.finish_reason && choice.finish_reason !== 'stop'))
       throw Error('模型未返回完整内容，请检查模型或缩小范围。')
     const tokens = direct ? data?.usage?.total_tokens : data?.tokens
+    update({ phase: 'receiving', received: [...content].length })
     return {
       content,
       model: typeof data?.model === 'string' && data.model.length <= 160 ? data.model : model,

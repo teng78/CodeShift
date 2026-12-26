@@ -5,6 +5,8 @@ license: MIT
 metadata:
   title: 减少防御性写作
   source: https://github.com/Kiterlin/anti-defensive-writing/blob/f516147d017a3fe43ae99192cb89d8261b0c8679/SKILL.md
+  workspaces: paper lab humanities
+  primary: paper
 ---
 
 逐句判别免责声明、研究范围、研究限制、概念辨析和证据限定。只有不承载信息的预防性辩解才可删除。

@@ -48,6 +48,18 @@ data. Operators must disable header/body capture in any additional proxies, trac
 reporting systems. Visitors must trust the host and chosen provider and remove private data
 from the text they send. Treat review suggestions as untrusted text and verify them before use.
 
+Skill files ship with the frontend. The module allowlist and sample-derived style labels are
+checked before the UI constructs the preview. The separate style sample remains in memory.
+Only fixed sentence-length, punctuation and grammatical-person descriptions enter the prompt.
+Any information entered in the document or custom request is still subject to the selected scope.
+The relay is stateless and cannot enforce another client's choice of prompt or consent interface.
+
+Streaming responses suppress separate reasoning fields and omit intermediate content. Status
+events and counts precede a single complete result. The browser renders suggestions as text,
+validates both proposed versions independently and ignores late results from cancelled requests.
+Provider-generated text can contain errors or sensitive material even after validation. Disable
+request and response buffering at any extra reverse proxy and avoid automatic upstream retries.
+
 Ollama and custom compatible APIs use a direct browser connection. Restrict allowed origins
 to trusted sites and check any forwarding rules of a local model server. The website does not
 make server-side requests to user-specified URLs. See [review scope and limitations](AI.md).

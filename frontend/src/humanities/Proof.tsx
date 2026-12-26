@@ -8,6 +8,7 @@ import type { Source } from '../ai/documents'
 
 type Props = {
   paper?: boolean
+  course?: Source['course']
   terms: string[]
   file: File
   result: Result
@@ -20,7 +21,7 @@ type Props = {
   onApply: (excluded: number[], edits: Record<number, string>, adopted: number[]) => Promise<number[] | undefined>
 }
 
-export default function Proof({ file, result, proposals, busy, personalText, error, onBack, onCancel, onApply, paper, terms }: Props) {
+export default function Proof({ file, result, proposals, busy, personalText, error, onBack, onCancel, onApply, paper, course, terms }: Props) {
   const [excluded, setExcluded] = useState(new Set<number>())
   const [edits, setEdits] = useState<Record<number, string>>({})
   const [adopted, setAdopted] = useState<number[]>([])
@@ -31,7 +32,7 @@ export default function Proof({ file, result, proposals, busy, personalText, err
   const [summarize, setSummarize] = useState<Record<number, boolean>>({})
   const canEdit = /\.(txt|docx)$/i.test(file.name)
   function reviewSource(focus?: string): Source {
-    return { area: paper ? 'paper' : 'humanities', file: new File([result.blob], file.name), terms, focus, revised: !!result.changed }
+    return { area: paper ? 'paper' : 'humanities', course: paper ? undefined : course, file: new File([result.blob], file.name), terms, focus, revised: !!result.changed }
   }
   const download = result.changed ? file.name.replace(/(\.[^.]+)$/, '-改写$1') : file.name
   const reviewed = proposals.map(r => {

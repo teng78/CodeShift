@@ -5,12 +5,15 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections.abc import AsyncGenerator
 from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from app.services.ai_stream import MAX_OUTPUT, collect, event, with_heartbeat
 
 router = APIRouter()
 ENDPOINTS = {
@@ -69,8 +72,47 @@ def _result(data: bytearray) -> JSONResponse:
         return _error(502, invalid)
 
 
+async def _buffered(response: httpx.Response) -> JSONResponse:
+    data = bytearray()
+    async for chunk in response.aiter_bytes():
+        if len(data) + len(chunk) > MAX_OUTPUT:
+            return _error(502, "模型返回过长，请缩小发送范围。")
+        data.extend(chunk)
+    return _result(data)
+
+
+async def _upstream(url: str, auth: str, body: dict[str, object]) -> AsyncGenerator[bytes, None]:
+    # The response owns the connection lifetime. Client disconnects cancel the
+    # generator and close the provider stream. No retry, redirect or replay.
+    try:
+        async with (
+            asyncio.timeout(180),
+            httpx.AsyncClient(
+                timeout=httpx.Timeout(175, connect=12), trust_env=False, follow_redirects=False
+            ) as client,
+            client.stream("POST", url, headers={"Authorization": auth}, json=body) as response,
+        ):
+            if response.status_code != 200:
+                status = response.status_code if response.status_code in PROVIDER_ERRORS else 502
+                yield event(error={"status": status})
+            elif "application/json" in response.headers.get("content-type", "").lower():
+                # A provider can ignore stream=true. Consume that same response.
+                result = await _buffered(response)
+                if result.status_code == 200:
+                    yield event(result=json.loads(bytes(result.body)))
+                else:
+                    yield event(error={"status": 502})
+            else:
+                async for frame in collect(response):
+                    yield frame
+    except (TimeoutError, httpx.TimeoutException):
+        yield event(error={"status": 504})
+    except (httpx.HTTPError, ValueError, TypeError, RecursionError):
+        yield event(error={"status": 502})
+
+
 @router.post("/api/ai/review")
-async def review(request: Request) -> JSONResponse:
+async def review(request: Request) -> Response:
     # Avoid reflecting Pydantic's rejected "input" or upstream error bodies.
     auth = request.headers.get("authorization", "")
     if not re.fullmatch(r"Bearer [!-~]{1,4096}", auth):
@@ -93,14 +135,21 @@ async def review(request: Request) -> JSONResponse:
             return _error(422, "仅通义千问支持百炼业务空间。")
         url = f"https://{task.qwen_workspace}.maas.aliyuncs.com/compatible-mode/v1/chat/completions"
 
-    body = {
+    stream = request.headers.get("accept", "").strip().lower() == "text/event-stream"
+    body: dict[str, object] = {
         "model": task.model,
         "messages": [
             {"role": "system", "content": task.system},
             {"role": "user", "content": task.content},
         ],
-        "stream": False,
+        "stream": stream,
     }
+    if stream:
+        return StreamingResponse(
+            with_heartbeat(_upstream(url, auth, body)),
+            media_type="text/event-stream",
+            headers={**NO_CACHE, "X-Accel-Buffering": "no"},
+        )
     try:
         async with (
             asyncio.timeout(100),
@@ -113,12 +162,7 @@ async def review(request: Request) -> JSONResponse:
                 if response.status_code in PROVIDER_ERRORS:
                     return _error(response.status_code, PROVIDER_ERRORS[response.status_code])
                 return _error(502, "模型服务暂时无法响应，请稍后再试。")
-            data = bytearray()
-            async for chunk in response.aiter_bytes():
-                if len(data) + len(chunk) > 1_048_576:
-                    return _error(502, "模型返回过长，请缩小发送范围。")
-                data.extend(chunk)
-            return _result(data)
+            return await _buffered(response)
     except (TimeoutError, httpx.TimeoutException):
         return _error(504, "等待模型超时，请缩小发送范围或稍后再试。")
     except httpx.HTTPError:

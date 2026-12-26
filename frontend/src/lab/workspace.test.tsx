@@ -111,6 +111,7 @@ it('从工科对照打开 AI 校对本段，子弹窗的关闭事件不会清掉
   fireEvent.click(screen.getByText('开始处理'))
   fireEvent.click(await screen.findByText('查看改动'))
   fireEvent.click(screen.getByText('AI 校对本段'))
+  fireEvent.click(await screen.findByRole('button', { name: '选择模型' }))
   const dialog = await screen.findByRole('dialog', { name: 'AI 设置' })
   fireEvent(dialog, new Event('close'))
   expect(screen.getByRole('dialog', { name: '报告改动对照' })).toBeVisible()

@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Check, LockKeyhole, Trash2 } from 'lucide-react'
-import { areas, skills } from './skills'
+import { Check, LockKeyhole, Trash2, BookOpen, ChevronRight } from 'lucide-react'
+import { skills, type Area } from './skills'
+import SkillLibrary from './SkillLibrary'
 import {
   createConfig,
   isDirect,
@@ -13,16 +14,19 @@ import {
 } from './models'
 
 type Props = {
+  area: Area
   initial?: Config
   reviewing: boolean
   close: () => void
   save: (value: Config | undefined) => void
 }
 
-export default function ModelSettings({ initial, reviewing, close, save }: Props) {
+export default function ModelSettings({ area, initial, reviewing, close, save }: Props) {
   const [draft, setDraft] = useState(() => initial ?? createConfig('deepseek'))
   const [error, setError] = useState('')
   const direct = isDirect(draft)
+  const [library, setLibrary] = useState(false)
+  if (library) return <SkillLibrary area={area} back={() => setLibrary(false)} />
   function change(value: Config) {
     setDraft(value)
     setError('')
@@ -35,7 +39,9 @@ export default function ModelSettings({ initial, reviewing, close, save }: Props
   return (
     <>
       <div className="ai-body ai-model">
-        <p>选用自己的模型。保存设置不会发送请求，使用原有规则无需配置。</p>
+        <button type="button" className="ai-library-link" onClick={() => setLibrary(true)}>
+          <BookOpen />查看 {skills.length} 项内置技能<ChevronRight />
+        </button>
         <div className="ai-pair">
           <label>
             模型服务
@@ -95,39 +101,20 @@ export default function ModelSettings({ initial, reviewing, close, save }: Props
             onChange={e => change({ ...draft, key: e.target.value })}
           />
         </label>
+        <label className="ai-stream">
+          <input type="checkbox" checked={draft.stream} aria-label="流式接收" onChange={e => change({...draft, stream: e.target.checked})} />
+          <span>流式接收<small>显示模型返回进度。接口不支持时可关闭，不会自动重试。</small></span>
+        </label>
         <div className="ai-privacy">
           <LockKeyhole />
           <div>
-            <strong>密钥仅在当前页面内存中使用，刷新即清除。</strong>
+            <strong>保存设置不会发起请求。密钥仅在本页使用，刷新即清除。</strong>
             <p>{routeNotice(draft)}</p>
           </div>
         </div>
         {draft.provider === 'ollama' && (
           <p>请先启动 Ollama，填写已安装的模型名称。浏览器受跨域或本地网络权限限制时，请检查服务的来源白名单。</p>
         )}
-        <details className="ai-library">
-          <summary>查看 {skills.length} 项内置技能</summary>
-          <p>载入文件或正文后，点「AI 校对」选择技能。下列规则已随网站打包，打开来源链接才会访问 GitHub。</p>
-          <ul aria-label="内置技能说明">
-            {skills.map(item => (
-              <li key={item.id}>
-                <div>
-                  <strong>{item.title}</strong>
-                  <a href={item.source} target="_blank" rel="noreferrer" aria-label={item.title + '的来源'}>
-                    GitHub 来源
-                  </a>
-                </div>
-                <p>
-                  {item.areas.map(a => areas[a]).join('、')} · {item.description}
-                </p>
-                <details>
-                  <summary>阅读规则</summary>
-                  <pre>{item.instruction}</pre>
-                </details>
-              </li>
-            ))}
-          </ul>
-        </details>
         {error && <p role="alert">{error}</p>}
       </div>
       <div className="ai-footer">

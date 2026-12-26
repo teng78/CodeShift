@@ -1,16 +1,27 @@
-import type { Area } from './skills'
+import { commentMarker, commentStart } from './comments'
+import type { Area, Mode } from './skills'
 
 export type Scope = 'fragment' | 'context' | 'full'
 export const scopes: Record<Scope, string> = { fragment: '仅选中片段', context: '关联上下文', full: '当前文件全文' }
 export type Selection = { start: number; end: number }
 type Block = { id: string; text: string; offset: number }
 export type Plan = { blocks: Block[]; content: string; scope: Scope; count: number; target: Selection }
-export type Suggestion = { before: string; after: string; offset: number; reason: string; blocked: string; id: string }
+type Version = { after: string; blocked: string }
+export type VersionName = 'after' | 'alternative'
+export type Suggestion = Version & {
+  before: string
+  offset: number
+  reason: string
+  id: string
+  skill?: string
+  alternative?: Version
+}
+export type ReviewPolicy = { ids: string[]; mode: Mode; filename?: string }
 export type ReviewResult = {
   summary: string
   changes: Suggestion[]
   rejected: number
-  notes: { id: string; detail: string }[]
+  notes: { id: string; detail: string; skill?: string }[]
 }
 
 export function firstSelection(text: string, area: Area, focus?: string): Selection {
@@ -161,7 +172,23 @@ function checkSurroundings(
   return protection(left + text.slice(offset, offset + length) + right, left + replacement + right, area, terms)
 }
 
-export function checkReply(raw: string, plan: Plan, area: Area, terms: string[], original?: string): ReviewResult {
+// A comment-only pass accepts edits inside a recognizable single-line comment.
+// For ambiguous syntax or block comments, leave the suggestion for inspection.
+function commentOnly(text: string, offset: number, before: string, after: string, filename?: string) {
+  const prefix = text.slice(text.lastIndexOf('\n', offset - 1) + 1, offset)
+  const at = commentStart(prefix, commentMarker(filename))
+  if (at < 0 || /[\r\n]|\\$/u.test(after) || /[\r\n]/u.test(before))
+    return '请仅在可识别的单行注释内修改文字'
+  return ''
+}
+
+export function selectVersion(s: Suggestion, version: VersionName): Suggestion {
+  if (version === 'after') return s
+  if (!s.alternative) throw Error('未找到第二种写法。')
+  return { ...s, ...s.alternative, alternative: undefined }
+}
+
+export function checkReply(raw: string, plan: Plan, area: Area, terms: string[], original?: string, policy?: ReviewPolicy): ReviewResult {
   const invalid = '模型回复格式不符合校对要求，请换用支持 JSON 输出的模型或缩小范围。'
   let result
   try {
@@ -185,10 +212,12 @@ export function checkReply(raw: string, plan: Plan, area: Area, terms: string[],
   const changes: Suggestion[] = []
   const notes: ReviewResult['notes'] = []
   const known = new Map(plan.blocks.filter(b => b.id.startsWith('T')).map(b => [b.id, b]))
+  const skill = (id: unknown) => typeof id === 'string' && policy?.ids.includes(id) ? id : undefined
   let rejected = 0
   for (const item of result.changes.slice(0, 20)) {
     const block = known.get(item?.id)
     if (
+      policy?.mode === 'audit' ||
       !block ||
       typeof item.before !== 'string' ||
       !item.before.trim() ||
@@ -212,23 +241,31 @@ export function checkReply(raw: string, plan: Plan, area: Area, terms: string[],
       rejected++
       continue
     }
-    const updated = block.text.slice(0, at) + item.after + block.text.slice(at + item.before.length)
-    const blocked =
-      protection(block.text, updated, area, terms) ||
-      (original ? checkSurroundings(original, offset, item.before.length, item.after, area, terms) : '')
+    const version = (after: string): Version => {
+      const updated = block.text.slice(0, at) + after + block.text.slice(at + item.before.length)
+      const comments = area === 'code' && policy?.ids.includes('lean-comments') &&
+        (policy.ids.length === 1 || item.skill === 'lean-comments')
+      const blocked = protection(block.text, updated, area, terms) ||
+        (original ? checkSurroundings(original, offset, item.before.length, after, area, terms) : '') ||
+        (comments ? commentOnly(original ?? block.text, original ? offset : at, item.before, after, policy?.filename) : '')
+      return { after, blocked }
+    }
+    const alt = item.alternative
     changes.push({
       before: item.before,
-      after: item.after,
+      ...version(item.after),
+      alternative: policy?.mode === 'compare' && area !== 'code' && typeof alt === 'string' &&
+        alt.trim() && alt.length <= 3600 && alt !== item.after && alt !== item.before ? version(alt) : undefined,
       offset,
       reason: item.reason.slice(0, 600),
-      blocked,
+      skill: skill(item.skill),
       id: block.id,
     })
   }
   rejected += Math.max(0, result.changes.length - 20)
   for (const note of (result.notes ?? []).slice(0, 12)) {
     if (known.has(note?.id) && typeof note.detail === 'string' && note.detail.trim())
-      notes.push({ id: note.id, detail: note.detail.slice(0, 800) })
+      notes.push({ id: note.id, detail: note.detail.slice(0, 800), skill: skill(note.skill) })
     else rejected++
   }
   return { summary: result.summary, changes, rejected, notes }

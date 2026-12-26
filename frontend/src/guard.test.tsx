@@ -26,6 +26,7 @@ it('建议信息与原稿同时存在时分别保护，关闭校对后仍保护�
     fireEvent.click(await screen.findByText('粘贴正文'))
     fireEvent.change(screen.getByLabelText('论文正文'), { target: { value: '原文正在编辑。' } })
     fireEvent.click(screen.getByRole('button', { name: 'AI 校对' }))
+    fireEvent.click(await screen.findByRole('button', { name: '选择模型' }))
     fireEvent.change(await screen.findByLabelText('API Key'), { target: { value: 'fake-only' } })
     fireEvent.click(screen.getByText('保存并继续'))
     fireEvent.click(await screen.findByText('预览发送内容'))

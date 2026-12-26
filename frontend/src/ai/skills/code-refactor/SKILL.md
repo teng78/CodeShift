@@ -5,6 +5,8 @@ license: MIT
 metadata:
   title: 小步重构
   source: https://github.com/github/awesome-copilot/blob/72b50b3a8e3730d0d4f715cb8202740894414f74/skills/refactor/SKILL.md
+  workspaces: code
+  primary: code
 ---
 
 先判断片段的输入、返回值、异常、副作用及可见范围。上下文不够时列出待核对的调用点。

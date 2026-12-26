@@ -66,8 +66,10 @@ function Details({ topic, formats, onSample, close, lab, humanities, paper }: Ca
       </>}
       {topic === 'guide' && <>
         <h3>用自己的模型校对</h3>
-        <p>点击右上角「AI 设置」选择服务。载入一份文件或示例后，点击「AI 校对」选择技能、划选片段。可附加上下文，或选择当前文件全文。先预览，再确认发送。建议可逐条勾选，导出单独的修改稿。</p>
-        <p>AI 一次处理一份文件，代码需为 UTF-8。若已完成规则处理，将使用当前可下载的版本。报告和论文可从改动对照页点击「AI 校对本段」。PDF 仅校对文字层，AI 修改稿为 TXT。技能按工作区推荐，可在发送前查看规则与来源。</p>
+        <p>载入一份文件或示例后点「AI 校对」，先在本机查看选段提示。右上角「AI 设置」的内置技能库有「分工总览」，可以核对每项技能适用的模块、规则和来源。自己勾选后可点「恢复推荐」。</p>
+        <p>选择服务、模型和范围。可附带只读上下文，或选择当前文件全文。每次都要先预览，再确认发送。进度条会显示处理阶段、耗时和已收到的字符数。取消会停止接收，已发出的内容无法撤回。</p>
+        <p>用「单版精修」逐项选择小改动，或用「只诊断」查看问题。报告和论文还可用「双版对照」逐处选择轻改或重写，参考自己的样文。生成修改稿后可下载，也可以接着校对，下一轮会恢复为片段范围。</p>
+        <p>AI 一次处理一份文件，代码需为 UTF-8。若已完成规则处理，将使用当前可下载的版本。报告和论文可从对照页点击「AI 校对本段」。PDF 仅校对文字层，AI 修改稿为 TXT。</p>
       </>}
       {topic === 'formats' && (formats
         ? <FormatCatalog formats={formats} onSample={onSample && (item => { onSample(item); close() })} />
@@ -79,7 +81,7 @@ function Details({ topic, formats, onSample, close, lab, humanities, paper }: Ca
         <p>文件仅用于本次规则改写。服务端不执行源码，请求结束后清理临时上传文件。</p>
         <h3>AI 辅助需单独确认</h3>
         <p>预览后才会发送所选文字和校对指令。预设云服务由本站中转请求和密钥，Ollama 和自定义服务由浏览器直连。请只使用信任的接口，并核对其数据留存与计费政策。不要发送未获许可的材料。</p>
-        <p>密钥只在当前页面内存中使用，刷新后需重新填写。网站不会将文稿或密钥存入浏览器本地存储。</p>
+        <p>密钥只在当前页面内存中使用，刷新后需重新填写。网站不会将文稿或密钥存入浏览器本地存储。「我的文风」只附加句长、停顿和人称习惯，单独填写的样文留在本机。</p>
         <p>移除文件、切换工作区或关闭页面后，浏览器将释放对应的下载链接。</p>
       </>}
       {topic === 'faq' && <>
@@ -129,7 +131,7 @@ export default function SiteChrome({ formats, onSample, children, lab, humanitie
           <button onClick={() => { setTopic('guide'); setMenu(false) }}>使用指南</button>
         </nav>
         <div className="cs-actions">
-          <Assistant />
+          <Assistant area={paper ? 'paper' : humanities ? 'humanities' : lab ? 'lab' : 'code'} />
           <a className="cs-icon" href="https://github.com/teng78/SubmitReady" aria-label="GitHub 仓库" title="GitHub 仓库" target="_blank" rel="noreferrer">
             <Github />
           </a>

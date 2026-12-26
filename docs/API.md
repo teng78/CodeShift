@@ -41,9 +41,31 @@ The original rules and submission endpoints use the following error envelope.
 | `system` | Selected CodeShift instructions, up to 12,000 characters |
 | `content` | Serialized review payload, up to 80,000 characters including JSON metadata |
 
-The raw request may not exceed 400,000 bytes. Unknown fields, URLs as routing parameters, empty bodies and invalid model IDs are rejected. Model providers receive two messages, `system` and `user`, with `stream=false`. The relay has a 100-second overall deadline and a 1 MiB response limit. It follows no redirects and does not retry. A browser cancel cannot retract submitted data.
+The raw request may not exceed 400,000 bytes. Unknown fields, URLs as routing parameters, empty bodies and invalid model IDs are rejected. Model providers receive two messages, `system` and `user`. The relay follows no redirects, never retries, and never switches providers. A browser cancellation cannot retract submitted data or guarantee a billing reversal.
+
+**Ordinary response.** Without the streaming header the relay uses `stream=false`, a 100-second overall deadline and a 1 MiB response limit.
 
 The result is JSON with `content` (model output), `model` and `tokens` (both optional). Clients must validate model output before use. The website accepts exact, unique, non-overlapping source spans in editable blocks only. Model replies are treated as text. Failures return a short `{"error":{"message":"..."}}` without the provider's raw response or rejected documents. HTTP 401, 402, 403, 404, 413, 422 and 429 indicate credential, account, access, model, size, input or quota problems. HTTP 502 and 504 cover incomplete data and connection failures or timeouts.
+
+**Streaming response.** Send the exact header `Accept: text/event-stream` to request `stream=true`. Keep the same JSON request fields. Local authentication and input failures still return ordinary HTTP errors. After validation the response starts with HTTP 200, `Cache-Control: no-store` and `X-Accel-Buffering: no`. The backend allows 180 seconds, 8 MiB of decoded upstream event data and 1 MiB of UTF-8 output. Each SSE message has one JSON data object or the final `[DONE]` marker. A typical exchange follows.
+
+```text
+data: {"phase":"waiting"}
+
+data: {"phase":"thinking"}
+
+data: {"received":12}
+
+data: {"result":{"content":"{\"summary\":\"已核对\",\"changes\":[],\"notes\":[]}","model":"example","tokens":82}}
+
+data: [DONE]
+
+```
+
+- `waiting` acknowledges a validated request. Optional `thinking` signals the presence of a reasoning field. The relay discards that field's contents. During silence it sends an SSE comment about every 15 seconds to keep the connection open.
+- Optional `received` events report cumulative Unicode character counts for the model's response text, including JSON syntax. Counts are throttled and are independent of token usage or percentage completion. The relay withholds partial output.
+- Accept a single `result` followed by `[DONE]`. If the provider responds with ordinary JSON, the relay consumes that same response and wraps its result in an event. A failure after headers uses a sanitized event such as `{"error":{"status":429}}` before `[DONE]`. Discard errors, interrupted responses and unvalidated edits. Do not replay a request without renewed user consent.
+- Direct connections parse OpenAI-compatible `choices[0].delta` in the browser. Users can disable streaming in the settings if the provider requires ordinary JSON.
 
 Ollama and custom OpenAI-compatible services are reached directly by the browser. They must accept the site's origin. See the [usage and privacy guide](AI.md). The relay does not accept an arbitrary upstream URL.
 

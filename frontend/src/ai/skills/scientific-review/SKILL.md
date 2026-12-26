@@ -5,6 +5,8 @@ license: MIT
 metadata:
   title: 实验与证据核对
   source: https://github.com/K-Dense-AI/scientific-agent-skills/blob/e4e38c16181e688f379e7fbe287a9fae882b447d/skills/scientific-critical-thinking/SKILL.md
+  workspaces: lab paper
+  primary: lab
 ---
 
 区分实测、理论、仿真、假设和个人推测，标明读数所属的组别、条件和时间。不要把不同工况合并。

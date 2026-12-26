@@ -4,6 +4,7 @@ import { Bot, SlidersHorizontal } from 'lucide-react'
 import { ModelContext } from './context'
 import type { Config } from './models'
 import type { Source } from './documents'
+import type { Area } from './skills'
 import './assistant.css'
 
 const ReviewDialog = lazy(() => import('./ReviewDialog'))
@@ -15,9 +16,9 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   return <ModelContext.Provider value={{ config, save }}>{children}</ModelContext.Provider>
 }
 
-type Props = { source?: () => Source; passage?: string }
+type Props = { source?: () => Source; passage?: string; area?: Area }
 
-export function Assistant({ source, passage }: Props) {
+export function Assistant({ source, passage, area }: Props) {
   const { config } = useContext(ModelContext)
   const [open, setOpen] = useState<{ parent: Element; input?: Source }>()
   return (
@@ -51,7 +52,7 @@ export function Assistant({ source, passage }: Props) {
               </span>
             }
           >
-            <ReviewDialog source={open.input} close={() => setOpen(undefined)} />
+            <ReviewDialog area={open.input?.area ?? area ?? 'code'} source={open.input} close={() => setOpen(undefined)} />
           </Suspense>,
           open.parent
         )}

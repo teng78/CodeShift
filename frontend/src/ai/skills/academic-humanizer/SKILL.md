@@ -5,6 +5,8 @@ license: MIT
 metadata:
   title: 学术表达润色
   source: https://github.com/junbolian/Academic-Humanizer/blob/62b0a02627e063015466c70f0a4dd4929a9f7f5b/academic-humanizer/SKILL.md
+  workspaces: paper lab
+  primary: paper
 ---
 
 根据原稿判断段落承担的任务。摘要突出问题、方法和结果。引言说明已有工作与本研究的差异。方法保留复现条件。讨论区分观察与解释。

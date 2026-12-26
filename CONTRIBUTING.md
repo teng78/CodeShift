@@ -1,6 +1,6 @@
-# Contributing to SubmitReady
+# Contributing to CodeShift
 
-SubmitReady is a course project with deterministic, security-sensitive behavior. Keep changes small,
+CodeShift includes the original SubmitReady course project. Keep changes small,
 typed, tested, and free of credentials.
 
 ## Local checks

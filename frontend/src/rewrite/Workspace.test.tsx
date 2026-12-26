@@ -46,6 +46,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 describe('代码风格改写', () => {
   it('导航和隐私说明不再展示提交检查', async () => {
     await mount(vi.fn())
+    expect(screen.getByRole('link', { name: 'GitHub 仓库' })).toHaveAttribute('href', 'https://github.com/teng78/CodeShift')
     expect(screen.getByRole('navigation')).not.toHaveTextContent('提交检查')
     await userEvent.click(screen.getByRole('button', { name: '隐私说明' }))
     expect(screen.getByRole('dialog')).not.toHaveTextContent(/检查台|检查历史/)

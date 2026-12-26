@@ -140,7 +140,7 @@ export default function SiteChrome({ formats, onSample, children, lab, humanitie
         </nav>
         <div className="cs-actions">
           <Assistant area={paper ? 'paper' : humanities ? 'humanities' : lab ? 'lab' : 'code'} />
-          <a className="cs-icon" href="https://github.com/teng78/SubmitReady" aria-label="GitHub 仓库" title="GitHub 仓库" target="_blank" rel="noreferrer">
+          <a className="cs-icon" href="https://github.com/teng78/CodeShift" aria-label="GitHub 仓库" title="GitHub 仓库" target="_blank" rel="noreferrer">
             <Github />
           </a>
           <button className="cs-icon" aria-label={dark ? '切换浅色模式' : '切换深色模式'}

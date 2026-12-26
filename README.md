@@ -268,6 +268,8 @@ docker run --rm --name submitready -p 8080:8080 \
 
 ## 本地开发
 
+首次获取项目可运行 `git clone https://github.com/teng78/CodeShift.git`。旧版工作区可运行 `git remote set-url origin https://github.com/teng78/CodeShift.git` 更新远程地址。已有部署继续使用原来的站点域名、容器镜像名和环境变量。
+
 后端终端：
 
 ```bash

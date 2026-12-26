@@ -252,3 +252,33 @@ it('样文只保留固定风格特征，双版互斥，继续时恢复片段并�
   expect(screen.queryByRole('button', {name:'生成修改稿'})).toBeNull()
   expect(screen.getByLabelText('论文正文')).toHaveValue(original + '\n' + rest)
 })
+
+it('本机连接失败时展开浏览器权限与来源指引，只复制网页来源，不重试或切到云端', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', { configurable:true, value: { writeText } })
+  try {
+    mock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    fireEvent.click(await screen.findByText('粘贴正文'))
+    input('论文正文', original)
+    click('AI 校对')
+    fireEvent.click(await screen.findByRole('button', {name:'选择模型并预览'}))
+    input('模型服务','ollama')
+    fireEvent.click(screen.getByText('本机 Ollama 连接检查'))
+    expect(screen.getByText('OLLAMA_ORIGINS')).toBeVisible()
+    click('复制网页来源')
+    expect(await screen.findByText('已复制网页来源')).toBeVisible()
+    expect(writeText).toHaveBeenCalledWith(window.location.origin)
+    click('保存并继续')
+    expect(mock).not.toHaveBeenCalled()
+    click('确认发送')
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法连接')
+    expect(screen.getByText('本机 Ollama 连接检查').closest('details')).toHaveAttribute('open')
+    expect(screen.getByText(/本地网络访问/)).toBeVisible()
+    expect(mock).toHaveBeenCalledTimes(1)
+    expect(mock.mock.calls[0][0]).toBe('http://127.0.0.1:11434/v1/chat/completions')
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  }
+})

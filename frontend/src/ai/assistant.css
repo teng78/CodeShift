@@ -109,6 +109,24 @@ body:has(.ai-dialog[open]) { overflow: hidden; }
 .ai-destination code { color: var(--cs-blue); display: block; font-size: 13px; margin-top: 4px; }
 .ai-body pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
 .ai-body details { color: var(--cs-muted); }
+.ai-ollama-help { font-size: 13px; line-height: 1.65; }
+.ai-ollama-help ol { padding-left: 1.5em; margin: 8px 0; }
+.ai-ollama-help li + li { margin-top: 4px; }
+.ai-ollama-help > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  background: var(--cs-drop);
+  border: 1px solid var(--cs-stroke);
+  padding: 6px 10px;
+  border-radius: 8px;
+  margin: 8px 0;
+}
+.ai-ollama-help code { color: var(--cs-ink); overflow-wrap: anywhere; user-select: text; }
+.ai-ollama-help .ai-link { color: var(--cs-blue); padding: 5px 8px; }
+.ai-ollama-help .lucide { width: 14px; }
+.ai-ollama-help a { color: var(--cs-blue); text-decoration: underline; text-underline-offset: 3px; }
 .ai-body summary { cursor: pointer; font-weight: 600; color: var(--cs-blue); }
 .ai-body details pre { font-size: 13px; border-left: 2px solid var(--cs-stroke); padding: 4px 12px; }
 .ai-blocks { margin-top: 10px; max-height: 37dvh; overflow: auto; border: 1px solid var(--cs-stroke); border-radius: 10px; }

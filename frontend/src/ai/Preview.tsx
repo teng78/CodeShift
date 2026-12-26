@@ -2,6 +2,7 @@ import { Send } from 'lucide-react'
 import { providers, endpoint, routeNotice, type Config } from './models'
 import { scopes, type Plan } from './review'
 import { modes, skillTitle, type Mode } from './skills'
+import OllamaHelp from './OllamaHelp'
 
 export type RequestPreview = {
   plan: Plan
@@ -25,6 +26,8 @@ export default function Preview({ value, error, back, send }: Props) {
     <>
       <div className="ai-body ai-preview">
         {error && <p role="alert">{error}</p>}
+        {config.provider === 'ollama' && error && !error.startsWith('已取消') &&
+          <OllamaHelp expanded={error.startsWith('无法连接')} />}
         <div className="ai-destination">
           <strong>
             {providers[config.provider].title} · {config.model}

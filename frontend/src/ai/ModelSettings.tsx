@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check, LockKeyhole, Trash2, BookOpen, ChevronRight } from 'lucide-react'
 import { skills, type Area } from './skills'
 import SkillLibrary from './SkillLibrary'
+import OllamaHelp from './OllamaHelp'
 import {
   createConfig,
   isDirect,
@@ -112,9 +113,7 @@ export default function ModelSettings({ area, initial, reviewing, close, save }:
             <p>{routeNotice(draft)}</p>
           </div>
         </div>
-        {draft.provider === 'ollama' && (
-          <p>请先启动 Ollama，填写已安装的模型名称。浏览器受跨域或本地网络权限限制时，请检查服务的来源白名单。</p>
-        )}
+        {draft.provider === 'ollama' && <OllamaHelp />}
         {error && <p role="alert">{error}</p>}
       </div>
       <div className="ai-footer">

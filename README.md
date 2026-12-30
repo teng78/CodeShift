@@ -1,23 +1,51 @@
-[![CodeShift · 代码整理与报告校对。9 人支持，3 人反对，应写成多数人支持。](.github/overview.svg)](https://submitready.onrender.com/humanities)
+# CodeShift
 
-**CodeShift** 帮你整理源码、核对实验和访谈记录、润色论文。**无需接入模型即可使用**。报告和论文支持三档本机改写、自动择句、文内比对和对照稿比对。选择模型后，还有 **17 项技能** 按模块和选段推荐。
+交课程报告、论文或代码作业前，用 CodeShift 逐段核对结论和原始记录，或逐行查看源码改动。**四个工作区都能直接用规则处理，无需模型密钥。**
 
-| 在线试用 | 可以做什么 | 示例 |
+[文科报告](https://submitready.onrender.com/humanities) · [工科报告](https://submitready.onrender.com/lab) · [论文润色](https://submitready.onrender.com/paper) · [代码改写](https://submitready.onrender.com/) · [本地启动](#docker-compose-启动)
+
+## 试一次访谈校对
+
+打开[文科报告](https://submitready.onrender.com/humanities)，选「社会实践」→「粘贴正文」，复制下面两行模拟记录，点「开始改写」。
+
+```text
+我们访谈了 16 位同学，其中 11 人支持增设雨棚，5 人反对。
+大家一致认为应该增设雨棚。
+```
+
+<picture>
+  <source media="(max-width: 650px)" srcset="docs/images/codeshift-survey-check-mobile.png">
+  <img src="docs/images/codeshift-survey-check.png" alt="第 1 行有 11 人支持、5 人反对。CodeShift 指出第 2 行的「大家一致」与记录不符，提供「概括观点」和「列出人数」两种写法">
+</picture>
+
+确认两行说的是同一批受访者、同一个问题后，保留「概括观点」，点「采用这条建议」→「应用选择」→「下载报告」。
+
+导出的 TXT 保留了第 1 行的人数，第 2 行改为 **“多数受访者支持增设雨棚，也有人反对。”** 想在结论中再写一次数字，可在采纳前切换到「列出人数」。
+
+## 文件在哪里处理
+
+- **报告和论文**的规则在浏览器内运行。可粘贴正文或选择 DOCX、UTF-8 TXT、TeX、文字版 PDF。比对范围是当前正文和你添加的对照稿，不联网查询论文库。
+- 在**代码改写**里点「开始处理」后，浏览器会把整个源文件或 ZIP 上传到当前站点的后端。规则只整理代码，不执行源码。需要让源码留在自己的电脑上时，请[在本机启动](#docker-compose-启动)。
+- **AI 校对可选**。先[预览发送内容](docs/images/codeshift-ai-preview.png)，每次点「确认发送」才调用模型。预设云服务由本站中转文字和密钥，Ollama 和自定义接口由浏览器直连。模型调用可能收费。AI 校对代码仅支持单个 UTF-8 源文件，ZIP 不会发给模型。
+
+切换工作区或刷新前，请下载或复制要保留的内容。
+
+| 在线试用 | 适合核对什么 | 查看结果 |
 | :--- | :--- | :--- |
-| [代码改写](https://submitready.onrender.com/) | 整理命名、注释和重复分支，自动按模块留白，支持文件和 ZIP | [代码差异](docs/images/codeshift-diff.png) · [分块留白](docs/images/codeshift-block-spacing.png) |
-| [工科报告](https://submitready.onrender.com/lab) | 核对读数、单位和变化方向，区分仿真与实测 | [读数对照](docs/images/codeshift-lab-review.png) |
-| [文科报告](https://submitready.onrender.com/humanities) | 核对访谈人数、观点与结论 | [访谈对照](docs/images/codeshift-context.png) |
-| [论文润色](https://submitready.onrender.com/paper) | 调整研究句式，定位重复片段，检查论证边界 | [本机比对](docs/images/codeshift-local-review.png) |
-
-**默认使用规则，免密钥。** 报告和论文在浏览器内校对，代码规则在本站后端运行。四个工作区都可选用自己的模型，先[预览发送内容](docs/images/codeshift-ai-preview.png)，再逐次确认和采纳。切换工作区前请下载或复制需要保留的内容。
+| [文科报告](https://submitready.onrender.com/humanities) | 人数、比例和结论能否对应 | [访谈对照](docs/images/codeshift-context.png) |
+| [工科报告](https://submitready.onrender.com/lab) | 单位换算后读数是升是降，仿真与实测是否混淆 | [读数对照](docs/images/codeshift-lab-review.png) |
+| [论文润色](https://submitready.onrender.com/paper) | 方法和限定语是否保留，哪些片段与前文或对照稿重合 | [本机比对](docs/images/codeshift-local-review.png) |
+| [代码改写](https://submitready.onrender.com/) | 命名、注释、重复分支和模块间距有哪些改动 | [代码差异](docs/images/codeshift-diff.png) · [分块留白](docs/images/codeshift-block-spacing.png) |
 
 [免 API 改写指南](docs/LOCAL.md) · [17 项技能分工与来源](docs/AI.md#技能分工) · [模型设置](docs/AI.md#服务与数据去向) · [本地启动](#docker-compose-启动) · [开发环境](#本地开发) · [API 文档](docs/API.md) · [原版 SubmitReady 后端](#保留的-submitready-后端)
 
 ## 不接 API 怎么改写
 
+报告和论文都有「轻度精简」「标准改写」「深度重组」三档。内置论文示例用问卷和访谈研究同一问题。调整重复的句式时，记得保留这两种方法。
+
 1. 打开[论文润色](https://submitready.onrender.com/paper)，点「试用示例」和「开始校对」。在「有重合」里查看第 7 行与第 6 行相同的片段。
 2. 切换「原句」「标准改写」「深度重组」，核对方法、对象、数据和引用。启用「自动择句」会优先选与前文或对照稿重合更少的写法，可手动换回。
-3. 点「应用选择」重新比对，下载修改稿和 TXT 比对记录。工科报告在「查看改动」或「查看提示」里逐项核对。
+3. 改过选择后，点「应用选择」重新比对。沿用默认结果可直接下载修改稿，点「导出比对记录」另存 TXT。工科报告在「查看改动」或「查看提示」里逐项核对。
 4. 论文可展开「高频句式」，核对常见句首词和并列句式的出现次数及位置。文科社会实践可核对人数、比例和一致性结论，工科报告会提醒区分仿真与实测。
 
 ![示例里的两种研究方法均被保留，文内重合由 17 字降到 0 字](docs/images/codeshift-local-review.png)
@@ -26,7 +54,7 @@
 
 ## 体验论文校对
 
-打开[论文润色](https://submitready.onrender.com/paper)，点击「试用示例」和「开始校对」。可粘贴正文，也可选择 DOCX、TXT、TeX 或文字版 PDF。
+在[论文润色](https://submitready.onrender.com/paper)中，逐段检查哪些句子可以精简，哪些结论仍需补充依据。
 
 | 示例原句 | 如何处理 |
 |---|---|
@@ -60,7 +88,7 @@
 
 ## 体验上下文校对
 
-选择「文科报告」→「社会实践」→「试用示例」→「开始改写」。示例里有 9 人支持、3 人反对，结尾却说大家意见一致。校对页会显示对应的原始记录。前文已列出完整人数时，优先建议「概括观点」，也可切换成「列出人数」。点击「采用这条建议」和「应用选择」后下载。也可以保留原句或自己修改。
+也可用[内置访谈示例](.github/overview.svg)练习。选择「文科报告」→「社会实践」→「试用示例」→「开始改写」。这次有 9 人支持延长开放时间、3 人反对，结尾却说大家意见一致。校对页会显示对应的原始记录。除了采纳建议，你也可以保留原句或自己修改。
 
 改变前文证据后，点击「应用选择」会再次校验原先采用的结论。依据不再支持的自动建议会撤回，手写内容仍保留。请查看[桌面版对照](docs/images/codeshift-context.png)。
 
@@ -75,7 +103,7 @@
 
 ## 文科报告工作区
 
-进入 `/humanities`，选择一种课程，点击「试用示例」即可体验。也可直接粘贴正文，或选择 Word、TXT、TeX、文字版 PDF。文稿只在当前浏览器处理。退出或刷新前请下载副本。
+进入 [文科报告](https://submitready.onrender.com/humanities)，选择一种课程，点击「试用示例」即可体验。也可直接粘贴正文，或选择 Word、TXT、TeX、文字版 PDF。使用规则时，文稿只在当前浏览器处理。退出或刷新前请下载副本。
 
 ![文科报告工作区](docs/images/codeshift-humanities.png)
 
@@ -122,7 +150,7 @@
 
 ![CodeShift 工作台](docs/images/codeshift-preview.png)
 
-## 试用流程
+### 试用流程
 
 1. 点击「更多格式」，搜索语言、文件名或扩展名，选择「试用」。也可以拖入自己的源文件或 ZIP。
 2. 选择强度，点击「优化代码结构」旁的规则数量，逐项选择。命名和排版可以独立开关。注释可以保留原文、精简或删除普通注释。程序会尝试保护许可证、编码声明及工具指令。
@@ -130,7 +158,7 @@
 
 ![单文件改动对比](docs/images/codeshift-diff.png)
 
-## 支持的格式
+### 支持的格式
 
 「更多格式」列出 105 组语言与文件格式，每组有一份可直接试用的示例。单文件上传后，不适用的选项自动禁用。ZIP 中的源码按各自语言处理。
 
@@ -144,9 +172,9 @@
 - 支持直接拖入 Makefile、GNUmakefile、Dockerfile、Containerfile、CMakeLists.txt、meson.build、Rakefile、Gemfile。这些文件放在 ZIP 的子目录中也能识别。
 - 标记文件只处理可识别的注释。内嵌脚本和样式、JSX 标签及模板字符串按原样保留。排版只调整各语言可识别的间距。不同语言的解析器对方言和新语法支持程度不同。
 
-## 改写规则
+### 改写规则
 
-### 分块留白
+#### 分块留白
 
 网页默认开启，上传代码后直接点「开始处理」。每份源码按模块选 **最多 5 处**，每处留 **4–5 个空行**。小文件有几处合适就分几处。ZIP 中的文件各自计算。
 
@@ -159,7 +187,7 @@
 
 [查看展开间距后的示例](docs/images/codeshift-block-spacing.png)
 
-### 代码结构
+#### 代码结构
 
 网页默认使用标准强度并开启适用的结构规则。可在「优化代码结构」旁预览规则、单独勾选，也可以关闭整个开关。轻度保留代码结构和变量名，仍可调整排版、留白和注释。直接调用 API 时需显式传入 `refactors`，旧请求保持原有行为。
 
@@ -178,7 +206,7 @@
 
 各语言适用的规则不同。可用「使用示例」切换到 Python，选深度后查看列表推导式等改动。每份源码最多执行 96 处结构改写，跳过依赖行号的文件和含注释的候选片段。结构改写会检查候选语法节点和改动范围以外的词法单元，然后再处理命名、排版和注释。服务不执行上传的代码，无法推断所有外部宏、运行时绑定和类型。使用前请复核差异并测试。
 
-### 命名与排版
+#### 命名与排版
 
 深度模式保留 `elapsed_time_ms` 等带单位或业务含义的长名称。对于 `custom_score_value` 等明确表示数值的局部变量，只在作用域和命名冲突检查通过时去掉冗余后缀。
 
@@ -194,13 +222,13 @@
 - Java、JavaScript、TypeScript、TSX、Go、Rust、C#、Kotlin 和 Swift 只尝试简写声明后直接返回的简单局部变量。出现命名冲突、其他引用或复杂初始化时保留原名。
 - 命名、注释和排版处理前后会检查语法树形状及非注释词法单元。Python 额外通过标准库 AST 校验。解析失败、编码不确定或验证未通过时返回原文。该检查无法证明行为等价。
 
-### 精简注释
+#### 精简注释
 
 默认模式先去掉「步骤 1」等前缀，再结合相邻语句判断是否还有额外信息。比如 `return a + b` 上方的「计算两数之和」会整行删除，「先扩展到 9 位，保留进位」会保留。规则也覆盖简单的返回、结果输出、计数器初始化与自增、按位异或。
 
 匹配依据是有限的中英文表达和语法结构。没有明确匹配时保留内容。遇到 `__LINE__` 等依赖源文件行号的写法，删除注释时会留下换行。单文件对比会显示删除前后的实际行号。
 
-## 文件与隐私
+### 文件与隐私
 
 默认上传上限 20 MiB。批量上传请使用未加密的标准 ZIP（存储或 Deflate），最多 2,000 个条目，展开后最多 100 MiB。每份源码改写上限 512 KiB，每包最多尝试改写 200 份、累计 4 MiB。超过处理预算的文件、其他语言和附件保留原文，内嵌压缩包不递归展开。无改动时直接返回原包。
 
@@ -236,7 +264,7 @@ flowchart LR
 ## 环境要求
 
 - Python 3.11+（本机验证：3.12.10）
-- Node.js 20+ 与 npm（前端锁文件也支持 pnpm）
+- Node.js 与 npm，推荐 Node.js 24（前端也提供 pnpm 锁文件）
 - 可选：Docker Engine + Compose v2
 - 本地运行使用 SQLite。规则处理无需外部数据库、账号或 API Key
 
@@ -284,18 +312,26 @@ docker run --rm --name submitready -p 8080:8080 \
 
 首次获取项目可运行 `git clone https://github.com/teng78/CodeShift.git`。旧版工作区可运行 `git remote set-url origin https://github.com/teng78/CodeShift.git` 更新远程地址。已有部署继续使用原来的站点域名、容器镜像名和环境变量。
 
-后端终端：
+在后端终端创建虚拟环境，再安装依赖。Linux 和 macOS 可运行
 
 ```bash
 cd backend
-python -m venv .venv
-# Windows: .venv\Scripts\python -m pip install -e ".[dev]"
-# Linux/macOS: .venv/bin/python -m pip install -e ".[dev]"
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -e ".[dev]"
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-前端终端：
+Windows PowerShell 可直接使用虚拟环境中的 Python
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+另开一个终端，从仓库根目录进入前端目录
 
 ```bash
 cd frontend
@@ -355,7 +391,7 @@ CodeShift 的可选「AI 校对」独立于原检查台。用户在网页内自�
 ## 安全边界
 
 - 上传、归档内容和规则一律视为不可信；验证失败默认拒绝。
-- `ALLOW_UNTRUSTED_EXECUTION=false` 是默认值；此时构建/测试显示“跳过”。
+- 默认配置为 `SUBMITREADY_ALLOW_UNTRUSTED_EXECUTION=false`，此时构建和测试显示“跳过”。
 - 受控 subprocess 有参数、环境、输出和超时边界，但不是完整沙箱，也不能保证 Windows 上阻断网络或所有子进程。
 - Compose 的容器限制降低风险，应用内按运行创建 Docker 沙箱的 `DockerRunner` 仍只是接口。
 - 公网演示保持 `SUBMITREADY_ALLOW_UNTRUSTED_EXECUTION=false`；不要用它执行陌生来源代码。

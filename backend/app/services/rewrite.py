@@ -39,6 +39,9 @@ class Report:
     renamed: int = 0
     comments: int = 0
     spacing: int = 0
+    blank_lines: int = 0
+    blank_runs: tuple[tuple[int, int], ...] = ()
+    blank_skip: str = ""
     reason: str = ""
     encoding: str = ""
     removed_lines: tuple[int, ...] = ()
@@ -53,6 +56,8 @@ class Report:
         self.renamed += styled.renamed
         self.comments += styled.comments
         self.spacing += styled.spacing
+        added = sum(count for _, count in styled.blank_runs)
+        self.blank_lines += added
         self.refactor_counts.update(rule for _, rule in styled.refactors)
         if self.archive:
             self.manifest.append(
@@ -60,6 +65,8 @@ class Report:
                     "path": path,
                     "status": "changed" if changed else styled.reason or "unchanged",
                     "rules": dict(Counter(rule for _, rule in styled.refactors)),
+                    **({"blank_lines": added} if added else {}),
+                    **({"blank_skip": styled.blank_skip} if styled.blank_skip else {}),
                 }
             )
         else:
@@ -67,6 +74,8 @@ class Report:
             self.reason = styled.reason
             self.encoding = styled.encoding
             self.removed_lines = styled.removed_lines
+            self.blank_runs = styled.blank_runs
+            self.blank_skip = styled.blank_skip
 
 
 def _looks_like_source(sample: bytes) -> bool:

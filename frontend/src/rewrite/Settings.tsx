@@ -1,4 +1,4 @@
-import { AlignLeft, CaseSensitive, MessageSquareText, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { AlignLeft, CaseSensitive, MessageSquareText, RotateCcw, Rows3, SlidersHorizontal } from 'lucide-react'
 import StructureSettings from './StructureSettings'
 import { defaults, type Options } from './client'
 
@@ -11,11 +11,22 @@ const levels = [
 const switches = [
   ['naming', '优化变量命名', CaseSensitive],
   ['formatting', '整理代码排版', AlignLeft],
+  ['separate_blocks', '分块留白', Rows3],
 ] as const
 
-type Props = { available: string[]; language?: string; naming: boolean; formatting: boolean; value: Options; disabled: boolean; onChange: (value: Options) => void }
+type Props = {
+  available: string[]
+  language?: string
+  naming: boolean
+  formatting: boolean
+  spacing: boolean
+  value: Options
+  disabled: boolean
+  onChange: (value: Options) => void
+}
 
-export default function Settings({ value, disabled, onChange, naming, formatting, available, language }: Props) {
+export default function Settings({ value, disabled, onChange, naming, formatting, spacing, available, language }: Props) {
+  const support = { naming, formatting, separate_blocks: spacing }
   return <>
     <div className="cs-heading">
       <h2><SlidersHorizontal />改写设置</h2>
@@ -41,7 +52,7 @@ export default function Settings({ value, disabled, onChange, naming, formatting
     <StructureSettings value={value} onChange={onChange} disabled={disabled} available={available} language={language} />
     <div className="cs-switches">
       {switches.map(([key, label, Icon]) => {
-        const supported = key === 'naming' ? naming : formatting
+        const supported = support[key]
         const inactive = !supported || (key === 'naming' && value.strength === 'light')
         return <label key={key} className={inactive ? 'cs-inactive' : ''}>
           <Icon />{label}{inactive && <small>{supported ? '标准及以上' : '不适用'}</small>}
@@ -50,6 +61,24 @@ export default function Settings({ value, disabled, onChange, naming, formatting
           <span className="cs-track"><span /></span>
         </label>
       })}
+      {spacing && value.separate_blocks && <div className="cs-block-spacing">
+        <label>模块间
+          <select aria-label="模块间空行" disabled={disabled} value={value.block_spacing}
+            onChange={event => onChange({ ...value, block_spacing: Number(event.target.value) })}>
+            {[1, 2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n} 行</option>)}
+          </select>
+        </label>
+        <label>逻辑块间
+          <select aria-label="逻辑块间空行" disabled={disabled} value={value.section_spacing}
+            onChange={event => onChange({ ...value, section_spacing: Number(event.target.value) })}>
+            <option value={0}>不加</option>
+            {[1, 2, 3, 4].map(n => <option key={n} value={n}>{n} 行</option>)}
+          </select>
+        </label>
+        <small>函数、类之间补到 {value.block_spacing} 行，{value.section_spacing
+          ? '循环、判断前后补到 ' + value.section_spacing + ' 行。'
+          : '保留逻辑块原有间距。'}</small>
+      </div>}
       <label>
         <MessageSquareText />代码注释
         <select aria-label="代码注释" disabled={disabled} value={value.comment_mode}

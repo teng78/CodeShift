@@ -12,6 +12,7 @@ import tree_sitter_verilog
 from tree_sitter import Language
 from tree_sitter_language_pack import SupportedLanguage, get_language
 
+from app.services.block_spacing import LANGUAGES as SPACING_LANGUAGES
 from app.services.refactor import available
 
 
@@ -35,6 +36,7 @@ class SourceLanguage:
             "refactors": available(self.key),
             "naming": self.support == "naming",
             "formatting": self.support != "comments",
+            "block_spacing": self.key in SPACING_LANGUAGES,
         }
 
 

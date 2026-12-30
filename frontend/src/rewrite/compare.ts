@@ -1,9 +1,15 @@
-export type Change = { line: number; before: string; revisedLine?: number; after?: string }
+export type Change = {
+  line: number
+  before: string
+  revisedLine?: number
+  after?: string
+  gap?: { added: number; context: string[] }
+}
 export const previewLimit = 300
 
-// The engine can collapse statements and remove standalone comments.
-// Follow the actual deletions so identical adjacent lines also align correctly.
-export function changedRows(original: string, edited: string, removedLines: number[]) {
+// Deletions use source coordinates. Insertions use output coordinates.
+// Anchor each new gap to its next line so the remaining rows stay aligned.
+export function changedRows(original: string, edited: string, removedLines: number[], blankRuns?: ReadonlyMap<number, number>) {
   const before = original.split(/\r?\n/)
   const after = edited.split(/\r?\n/)
   const removed = new Set(removedLines)
@@ -15,7 +21,15 @@ export function changedRows(original: string, edited: string, removedLines: numb
       changes.push({ line, before: before[i] })
       continue
     }
-    if (before[i] !== after[next]) {
+    const added = blankRuns?.get(next + 1)
+    if (added) {
+      // Capture the preceding line, original blank lines and inserted lines for an expandable preview.
+      let start = Math.max(0, next - 1)
+      while (start > 0 && next - start < 8 && !after[start]?.trim()) start--
+      next += added
+      const gap = { added, context: after.slice(start, next) }
+      changes.push({ line, before: before[i], revisedLine: next + 1, after: after[next], gap })
+    } else if (before[i] !== after[next]) {
       changes.push({ line, before: before[i], revisedLine: next + 1, after: after[next] })
     }
     next++

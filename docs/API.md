@@ -73,10 +73,10 @@ Ollama and custom OpenAI-compatible services are reached directly by the browser
 
 `GET /api/rewrite/formats` lists `extensions` accepted for upload, the `rewritable` subset, `max_bytes` (20 MiB by default) and `max_source_bytes` (512 KiB). The catalog includes two additional fields.
 
-- `languages` provides `name`, `extensions`, `example` (UTF-8 source text), a `refactors` array of supported structural rule IDs, and boolean `formatting` and `naming` capabilities for each source group. All groups support comment editing. The first extension is the suggested example suffix. The union of these groups equals `rewritable`.
+- `languages` provides `name`, `extensions`, `example` (UTF-8 source text), a `refactors` array of supported structural rule IDs, and boolean `formatting`, `naming` and `block_spacing` capabilities for each source group. All groups support comment editing. The first extension is the suggested example suffix. The union of these groups equals `rewritable`.
 - `filenames` maps lowercase special basenames to their parser extensions, including `makefile` to `.mk` and `cmakelists.txt` to `.cmake`. This lookup precedes case-insensitive extension matching for both single uploads and ZIP members.
 
-The [catalog](../backend/app/services/source_languages.py) has 105 groups and 200 distinct source extensions. All 105 support comment processing, 57 also support spacing rules and 13 support conservative local identifier changes and language-specific structural rules. Unsupported options are ignored per file. Assembly files with `.s` and `.asm` extensions are accepted for passthrough. The server loads bundled parsers on demand without fetching grammars at request time.
+The [catalog](../backend/app/services/source_languages.py) has 105 groups and 200 distinct source extensions. All 105 support comment processing, 57 support in-line formatting, 49 support optional blank lines between blocks and 13 support conservative local identifier changes and language-specific structural rules. Unsupported options are ignored per file. Assembly files with `.s` and `.asm` extensions are accepted for passthrough. The server loads bundled parsers on demand without fetching grammars at request time.
 
 `POST /api/rewrite` accepts a multipart form.
 
@@ -86,9 +86,13 @@ The [catalog](../backend/app/services/source_languages.py) has 105 groups and 20
 | `strength` | `light`, `standard`, `deep` | `standard` |
 | `naming` | Boolean, ignored for light | `true` |
 | `formatting` | Boolean | `true` |
+| `block_spacing` | Integer from 0 to 8. Minimum blank lines between independent definitions | `0` |
+| `section_spacing` | Integer from 0 to 4. Minimum blank lines at recognized internal section boundaries | `0` |
 | `refactors` | `off`, `all` or a comma-separated list of rule IDs | `off` |
 | `comment_mode` | `keep`, `shorten`, `remove` | `shorten` |
 | `include_manifest` | Boolean, opts into the ZIP manifest format described below | `false` |
+
+Spacing is optional at every strength and independent of `formatting`. Zero leaves that kind of gap alone. The web switch starts off, with 4 and 1 as the initial values when enabled. The service applies spacing after other edits and never shrinks an existing gap. It checks the new parse tree and tokens against the preceding pass. A failed spacing check discards only the newly added lines. Each ZIP manifest item can also include a positive `blank_lines` count or a `blank_skip` reason, independent of its overall file status.
 
 The web client enables applicable structural rules by default. API clients opt in. Unknown rule IDs return 422. Each file uses the intersection of the requested IDs, the language catalog and the selected strength.
 
@@ -111,6 +115,9 @@ For ZIP requests with `include_manifest=true`, read the first `X-Manifest-Bytes`
 | `X-Code-Files` | Recognized nonempty source files |
 | `X-Changed-Files`, `X-Skipped-Files` | Modified files and files passed through without processing. Subtract both from the total for files checked with no changes. |
 | `X-Renamed-Symbols`, `X-Edited-Comments`, `X-Spacing-Edits` | Counts of applied edits, aggregated for ZIP |
+| `X-Blank-Lines` | Total number of inserted blank lines including all ZIP entries, counted separately from `X-Spacing-Edits` |
+| `X-Blank-Runs` | First 301 runs, each a 1-based **output** line and count. For instance, `3:2,10:4` inserts lines 3–4 and 10–13. Empty for ZIP. |
+| `X-Blank-Skip` | Single-file spacing skip reason, if any. Values are `unsupported`, `line_sensitive` or `validation`. |
 | `X-Refactor-Counts` | JSON object mapping applied rule IDs to counts, aggregated across ZIP entries. Empty object if none. |
 | `X-Refactor-Lines` | JSON array of pairs such as `[[3,"inline"],[9,"choice"]]` using 1-based start lines in the input. Empty array for ZIP. |
 | `X-Rewrite-Reason` | Single-file fallback reason, if any. Values include `unsupported`, `limit`, `encoding`, `directive`, `syntax` and `validation`. |

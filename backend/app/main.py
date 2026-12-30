@@ -17,6 +17,7 @@ from app.config import Settings, get_settings
 from app.database import Base, make_session_factory
 from app.runners.controlled import ControlledRunner
 from app.services.ai import router as ai_router
+from app.services.block_spacing import MAX_BLOCK_LINES, MAX_SECTION_LINES
 from app.services.check_service import CheckService, sha256_file
 from app.services.explanation import ExplanationProvider, TemplateExplanationProvider
 from app.services.extractor import ExtractionError, SafeExtractor
@@ -102,6 +103,8 @@ def create_app(
         comments: bool = Form(True),
         structure: bool | None = Form(None),
         formatting: bool | None = Form(None),
+        block_spacing: int = Form(0, ge=0, le=MAX_BLOCK_LINES),
+        section_spacing: int = Form(0, ge=0, le=MAX_SECTION_LINES),
         refactors: str = Form("off", max_length=150),
         comment_mode: Literal["keep", "shorten", "remove"] | None = Form(None),
         include_manifest: bool = Form(False),
@@ -118,6 +121,8 @@ def create_app(
             naming=naming,
             comment_mode=comment_mode or ("shorten" if comments else "keep"),
             formatting=formatting if formatting is not None else structure is not False,
+            block_spacing=block_spacing,
+            section_spacing=section_spacing,
         )
         try:
             result = rewrite_upload(file.filename, file.file, extractor, options)
@@ -146,6 +151,9 @@ def create_app(
                 "X-Renamed-Symbols": str(result.renamed),
                 "X-Edited-Comments": str(result.comments),
                 "X-Spacing-Edits": str(result.spacing),
+                "X-Blank-Lines": str(result.blank_lines),
+                "X-Blank-Skip": result.blank_skip,
+                "X-Blank-Runs": ",".join(f"{start}:{n}" for start, n in result.blank_runs[:301]),
                 "X-Refactor-Counts": json.dumps(result.refactor_counts, separators=(",", ":")),
                 "X-Refactor-Lines": json.dumps(result.refactor_lines, separators=(",", ":")),
                 "X-Rewrite-Reason": result.reason,

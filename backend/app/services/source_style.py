@@ -10,7 +10,7 @@ from typing import Literal
 
 from tree_sitter import Node, Parser
 
-from app.services import refactor
+from app.services import block_spacing, refactor
 from app.services.comment_context import COMMENT_NODES, repeats_statement
 from app.services.naming import local_edits
 from app.services.source_languages import BY_KEY, EXTENSIONS, grammar
@@ -26,6 +26,8 @@ class Options:
     comment_mode: Literal["keep", "shorten", "remove"] = "shorten"
     formatting: bool = True
     refactors: frozenset[str] = frozenset()
+    block_spacing: int = 0
+    section_spacing: int = 0
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,8 @@ class Styled:
     spacing: int = 0
     removed_lines: tuple[int, ...] = ()
     refactors: tuple[tuple[int, str], ...] = ()
+    blank_runs: block_spacing.Runs = ()
+    blank_skip: str = ""
 
 
 class UnsafeEdit(Exception):
@@ -475,6 +479,40 @@ def _edit(
     return bytes(out), names, comments, spacing, tuple(removed)
 
 
+def _space_blocks(
+    parser: Parser,
+    lang: str,
+    output: bytes,
+    root: Node,
+    current: list[Node],
+    shape: list[tuple[int, str]],
+    options: Options,
+) -> tuple[bytes, block_spacing.Runs, str]:
+    """Space the final statement tree, never stale offsets from a collapsed branch or deleted comment."""
+    if lang not in block_spacing.LANGUAGES:
+        return output, (), "unsupported"
+    if refactor.line_sensitive(output):
+        return output, (), "line_sensitive"
+    candidate, runs = block_spacing.separate(
+        root, output, lang, options.block_spacing, options.section_spacing,
+        _OPAQUE | {"argument_list"} if lang in _C_FAMILY else _OPAQUE,
+    )
+    if not runs:
+        return output, (), ""
+    try:
+        _, checked, new_shape = _inspect(parser, candidate, lang)
+    except (UnsafeEdit, SyntaxError, ValueError, RecursionError, OverflowError):
+        return output, (), "validation"
+    # Changing vertical space may change a token, a literal, or even the
+    # association of comments in some grammars. Reject just this last pass.
+    if shape != new_shape or len(current) != len(checked) or any(
+        a.type != b.type or output[a.start_byte : a.end_byte] != candidate[b.start_byte : b.end_byte]
+        for a, b in zip(current, checked, strict=True)
+    ):
+        return output, (), "validation"
+    return candidate, runs, ""
+
+
 def style_source(raw: bytes, suffix: str, options: Options) -> Styled:
     lang = EXTENSIONS.get(suffix)
     if not lang:
@@ -504,13 +542,14 @@ def style_source(raw: bytes, suffix: str, options: Options) -> Styled:
             revised_root, new_tokens, new_shape = _inspect(parser, candidate, lang)
             if not refactor.valid(data, candidate, tokens, new_tokens, revised_root, edits):
                 raise UnsafeEdit("validation")
-            data, tokens, shape = candidate, new_tokens, new_shape
+            root, data, tokens, shape = revised_root, candidate, new_tokens, new_shape
 
         output, names, comments, spacing, removed_lines = _edit(data, tokens, lang, options)
-        if output == data and not edits:
+        separate = bool(options.block_spacing or options.section_spacing)
+        if output == data and not edits and not separate:
             return Styled(raw, encoding=codec)
         if output != data:
-            _, revised, after = _inspect(parser, output, lang)
+            root, revised, after = _inspect(parser, output, lang)
             expected = [
                 names.get(n.start_byte, data[n.start_byte : n.end_byte])
                 for n in tokens
@@ -519,6 +558,11 @@ def style_source(raw: bytes, suffix: str, options: Options) -> Styled:
             actual = [output[n.start_byte : n.end_byte] for n in revised if n.type not in COMMENT_NODES]
             if shape != after or expected != actual:
                 raise UnsafeEdit("validation")
+            tokens, shape = revised, after
+        runs: block_spacing.Runs = ()
+        blank_skip = ""
+        if separate:
+            output, runs, blank_skip = _space_blocks(parser, lang, output, root, tokens, shape, options)
         if edits:
             removed_lines = refactor.remap(edits, removed_lines)
         if vim_crlf:
@@ -531,6 +575,8 @@ def style_source(raw: bytes, suffix: str, options: Options) -> Styled:
             spacing=spacing,
             removed_lines=removed_lines,
             refactors=tuple((edit.line, edit.rule) for edit in edits),
+            blank_runs=runs,
+            blank_skip=blank_skip,
         )
     except UnsafeEdit as exc:
         return Styled(raw, str(exc))

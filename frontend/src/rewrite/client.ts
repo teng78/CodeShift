@@ -7,6 +7,7 @@ export type SourceLanguage = {
   example: string
   naming: boolean
   formatting: boolean
+  block_spacing?: boolean
 }
 export type Formats = {
   extensions: string[]
@@ -16,16 +17,28 @@ export type Formats = {
   languages: SourceLanguage[]
   filenames: Record<string, string>
 }
-export type ArchiveEntry = { path: string; status: string; rules: Record<string, number> }
+export type ArchiveEntry = {
+  path: string
+  status: string
+  rules: Record<string, number>
+  blank_lines?: number
+  blank_skip?: string
+}
 export type Options = {
   refactors: string
   strength: 'light' | 'standard' | 'deep'
   naming: boolean
   comment_mode: 'keep' | 'shorten' | 'remove'
   formatting: boolean
+  separate_blocks: boolean
+  block_spacing: number
+  section_spacing: number
 }
 
-export const defaults: Options = { refactors: 'all', strength: 'standard', naming: true, comment_mode: 'shorten', formatting: true }
+export const defaults: Options = {
+  refactors: 'all', strength: 'standard', naming: true, comment_mode: 'shorten', formatting: true,
+  separate_blocks: false, block_spacing: 4, section_spacing: 1,
+}
 
 export function sizeLabel(bytes: number) {
   if (bytes < 1024) return bytes + ' B'
@@ -49,8 +62,9 @@ export function languageFor(filename: string, formats: Formats) {
 }
 
 export function capabilities(language: SourceLanguage) {
-  const base = language.naming ? '命名 · 排版 · 注释' : language.formatting ? '排版 · 注释' : '仅注释'
-  return language.refactors?.length ? '结构 · ' + base : base
+  const features = [language.refactors?.length && '结构', language.naming && '命名',
+    language.formatting && '排版', language.block_spacing && '留白'].filter(Boolean)
+  return features.length ? [...features, '注释'].join(' · ') : '仅注释'
 }
 
 export function selectionError(files: File[], formats: Formats) {
@@ -73,11 +87,26 @@ export async function getFormats(signal: AbortSignal): Promise<Formats> {
   return result
 }
 
+function readBlankRuns(value: string | null) {
+  const runs = new Map<number, number>()
+  for (const pair of value?.split(',') ?? []) {
+    if (!/^[1-9]\d*:[1-8]$/.test(pair)) continue
+    const [start, count] = pair.split(':').map(Number)
+    if (Number.isSafeInteger(start)) runs.set(start, count)
+  }
+  return runs
+}
+
 export async function submitFile(file: File, options: Options, signal: AbortSignal) {
   const body = new FormData()
   body.set('file', file)
   if (/\.zip$/i.test(file.name)) body.set('include_manifest', 'true')
-  for (const [key, value] of Object.entries(options)) body.set(key, String(value))
+  const { separate_blocks, block_spacing, section_spacing, ...base } = options
+  for (const [key, value] of Object.entries(base)) body.set(key, String(value))
+  if (separate_blocks) {
+    body.set('block_spacing', String(block_spacing))
+    body.set('section_spacing', String(section_spacing))
+  }
   const response = await fetch('/api/rewrite', { method: 'POST', body, signal })
   if (!response.ok) {
     const detail = await response.json().catch(() => null)
@@ -104,7 +133,9 @@ export async function submitFile(file: File, options: Options, signal: AbortSign
       const rows = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes, 0, prefix)))
       if (!Array.isArray(rows) || rows.length !== count || rows.length > 2000 ||
         rows.some(r => !r || typeof r.path !== 'string' || typeof r.status !== 'string' || !r.rules ||
-          typeof r.rules !== 'object' || Object.values(r.rules).some(n => !Number.isSafeInteger(n))) ||
+          typeof r.rules !== 'object' || Object.values(r.rules).some(n => !Number.isSafeInteger(n)) ||
+          (r.blank_lines !== undefined && (!Number.isSafeInteger(r.blank_lines) || r.blank_lines < 0)) ||
+          (r.blank_skip !== undefined && typeof r.blank_skip !== 'string')) ||
         rows.filter(r => r.status === 'changed').length !== changed ||
         rows.filter(r => r.status !== 'changed' && r.status !== 'unchanged').length !== skipped) throw Error()
       manifest.push(...rows)
@@ -121,6 +152,10 @@ export async function submitFile(file: File, options: Options, signal: AbortSign
     renamed: Number(response.headers.get('X-Renamed-Symbols')),
     comments: Number(response.headers.get('X-Edited-Comments')),
     spacing: Number(response.headers.get('X-Spacing-Edits')),
+    blankLines: Number(response.headers.get('X-Blank-Lines')),
+    blankRequested: separate_blocks && response.headers.has('X-Blank-Lines'),
+    blankSkip: response.headers.get('X-Blank-Skip') || '',
+    blankRuns: readBlankRuns(response.headers.get('X-Blank-Runs')),
   }
 }
 

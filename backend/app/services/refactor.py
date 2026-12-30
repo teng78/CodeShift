@@ -33,6 +33,7 @@ MAX_EDITS = 96
 MAX_FRAGMENT = 768
 _LINE_SENSITIVE = re.compile(
     rb"__LINE__|line!\s*\(|#line|__builtin_LINE|source_location|#\s*line\b|\x60line\b|inspect\.|f_lineno|co_firstlineno"
+    rb"|(?m:^[ \t]*//line[ \t])|sourceMappingURL\s*=|\b(?:runtime\.Callers?|CallerLineNumber|LineNumberTable|getLineNumber)\b"
 )
 _NAME = rb"[A-Za-z_]\w{0,79}"
 _ATOM = rb"(?:" + _NAME + rb"|-?\d{1,12})"

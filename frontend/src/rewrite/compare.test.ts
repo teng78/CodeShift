@@ -33,3 +33,20 @@ it('keeps merged lines together and shows the result after the complete original
   expect(groups[0].rows[0].after).toBe('return bool(x)')
   expect(groups[1].labels).toEqual([])
 })
+
+it('anchors new blank lines after a deletion and before a changed line without shifting the rest', () => {
+  const before = 'a()\r\n# a\r\nb()\r\n\r\nc(1,2)\r\nd()\r\nd()\r\n'
+  const after = 'a()\r\n\r\n\r\nb()\r\n\r\n\r\nc(1, 2)\r\nd()\r\nd()\r\n'
+  expect(changedRows(before, after, [2], new Map([[2, 2], [6, 1]]))).toEqual([
+    { line: 2, before: '# a' },
+    { line: 3, before: 'b()', revisedLine: 4, after: 'b()', gap: { added: 2, context: ['a()', '', ''] } },
+    { line: 5, before: 'c(1,2)', revisedLine: 7, after: 'c(1, 2)', gap: { added: 1, context: ['b()', '', ''] } },
+  ])
+})
+
+it('counts a gap once and keeps the overflow marker in very large files', () => {
+  const runs = new Map(Array.from({ length: 301 }, (_, index) => [index * 9 + 2, 8]))
+  const result = changedRows('run()\n'.repeat(360), 'run()\n' + ('\n'.repeat(8) + 'run()\n').repeat(359), [], runs)
+  expect(result).toHaveLength(301)
+  expect(result.at(-1)).toMatchObject({ line: 302, before: 'run()', revisedLine: 2710, after: 'run()', gap: { added: 8 } })
+})

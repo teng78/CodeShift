@@ -65,6 +65,8 @@ function Details({ topic, formats, onSample, close, lab, humanities, paper }: Ca
         <p>轻度保留变量名和代码结构。标准可以缩短局部变量名、消除多余临时变量、简化循环等。深度还可合并部分分支、嵌套判断，或生成 Python 列表推导式。</p>
         <h3>选择结构规则</h3>
         <p>在「优化代码结构」旁点规则数量，查看当前语言的示例并逐项选择。关闭开关可保留代码结构。每次改写后会重新解析代码，校验失败则返回原文件。</p>
+        <h3>分块留白</h3>
+        <p>打开「分块留白」，可在函数、类和模块之间留 1–8 行，在多行循环、判断等逻辑块前后留 0–4 行。选择「不加」可保留逻辑块的原有间距。原本留得更宽的地方会保留。处理后在「查看改动」中点「展开间距」核对效果。</p>
         <h3>精简注释</h3>
         <p>当注释只是在复述附近的简单运算、返回或输出时，会自动删除。例如 a + b 上方的「计算两数之和」。解释进位、边界条件等原因的内容会保留。</p>
         <h3>下载原格式文件</h3>
@@ -125,7 +127,7 @@ export default function SiteChrome({ formats, onSample, children, lab, humanitie
     document.title = title + (reviewing ? ' · 逐段校对' : '') + ' · CodeShift'
     document.querySelector('meta[name="description"]')?.setAttribute('content', subtitle + '。使用规则检查或选择自己的模型，核对后下载副本。')
   }, [title, reviewing, subtitle])
-  return <div className={paper ? 'cs arts paper' : humanities ? 'cs arts' : lab ? 'cs lab' : 'cs'} data-theme={dark ? 'dark' : 'light'} onKeyDown={(event) => { if (event.key === 'Escape') setMenu(false) }}>
+  return <div className={paper ? 'cs arts paper' : humanities ? 'cs arts' : lab ? 'cs lab' : 'cs cs-code'} data-theme={dark ? 'dark' : 'light'} onKeyDown={(event) => { if (event.key === 'Escape') setMenu(false) }}>
     <a className="skip-link" href="#workspace">跳到上传区</a>
     <Waves />
     <header className="cs-header">

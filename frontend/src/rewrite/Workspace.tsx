@@ -77,7 +77,9 @@ export default function Workspace() {
     setError('')
     try {
       const refactors = selectedRules(options, available).map(rule => rule.id).join(',') || 'off'
-      const response = await submitFile(file, { ...options, refactors }, controller.signal)
+      const response = await submitFile(file, {
+        ...options, refactors, separate_blocks: canSpace && options.separate_blocks,
+      }, controller.signal)
       if (!controller.signal.aborted) setResult({ ...response, url: URL.createObjectURL(response.blob) })
     } catch (failure) {
       if (!controller.signal.aborted) {
@@ -97,6 +99,7 @@ export default function Workspace() {
 
   const single = file && !file.name.toLowerCase().endsWith('.zip')
   const language = single && formats ? languageFor(file.name, formats) : undefined
+  const canSpace = single ? !!language?.block_spacing : !!formats?.languages.some(item => item.block_spacing)
   const available = single ? language?.refactors ?? [] : formats?.languages.flatMap(item => item.refactors ?? []) ?? []
   const extraSample = language && !formats?.languages.slice(0, 3).includes(language) ? language.name : undefined
   const notice = result
@@ -160,7 +163,7 @@ export default function Workspace() {
 
       <section className="cs-options" aria-label="处理设置">
         <Settings available={available} language={language?.name} value={options} onChange={updateOptions} disabled={busy || (!!single && !language)}
-          naming={language?.naming ?? !single} formatting={language?.formatting ?? !single} />
+          naming={language?.naming ?? !single} formatting={language?.formatting ?? !single} spacing={canSpace} />
         {result && file ? <a className="cs-primary" href={result.url} download={file.name}><Download />下载文件</a>
           : <button className="cs-primary" type="submit" disabled={busy || !formats}>
             {busy ? <><LoaderCircle className="cs-loading" />处理中</> : <><Sparkles />开始处理</>}

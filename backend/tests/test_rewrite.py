@@ -510,3 +510,64 @@ def test_zip_prunes_simple_comments_in_each_language(client):
         for name in src:
             assert "计算两数之和" not in z.read(name).decode()
         assert z.read("note.txt").decode() == "// 计算两数之和"
+
+
+@pytest.mark.parametrize("field,value", [("block_spacing", -1), ("block_spacing", 9), ("section_spacing", -1), ("section_spacing", 5)])
+def test_rejects_out_of_range_spacing(client, field, value):
+    assert upload(client, "a.py", b"x=1", **{field: value}).status_code == 422
+
+
+def test_spacing_is_opt_in_and_independent_of_other_settings(client):
+    original = b"def first(): return 1\ndef second(): return 2\n"
+    plain = upload(client, "a.py", original)
+    assert plain.status_code == 200 and plain.content == original
+    assert plain.headers["x-blank-lines"] == "0" and not plain.headers["x-blank-runs"]
+    result = upload(client, "a.py", original, strength="light", formatting=False, block_spacing=8)
+    assert result.status_code == 200 and result.headers["x-changed-files"] == "1"
+    assert result.headers["x-blank-lines"] == "8"
+    assert result.headers["x-blank-runs"] == "2:8"
+    assert result.headers["x-spacing-edits"] == "0"
+    assert result.content == original.replace(b"\ndef", b"\n" * 9 + b"def")
+    repeat = upload(client, "a.py", result.content, block_spacing=8)
+    assert repeat.content == result.content and repeat.headers["x-changed-files"] == "0"
+
+
+def test_spacing_reports_output_offsets_after_deletions(client):
+    source = "def add(a,b):\n    # 计算两数之和\n    value=a+b\n    return value\ndef sub(a,b):\n    value=a-b\n    return value\n"
+    result = upload(client, "calc.py", source.encode(), refactors="inline", block_spacing=6)
+    assert result.headers["x-removed-lines"] == "2,4,7"
+    assert json.loads(result.headers["x-refactor-lines"]) == [[3, "inline"], [6, "inline"]]
+    assert result.headers["x-blank-runs"] == "3:6"
+    assert result.content == b"def add(a, b):\n    return a + b\n" + b"\n" * 6 + b"def sub(a, b):\n    return a - b\n"
+
+
+def test_spacing_limits_preview_metadata_not_download(client):
+    original = b"".join(f"def f{i}(): pass\n".encode() for i in range(340))
+    result = upload(client, "many.py", original, block_spacing=4)
+    assert result.headers["x-blank-lines"] == str(4 * 339)
+    assert len(result.headers["x-blank-runs"].split(",")) == 301
+    assert result.content == original.replace(b"\ndef", b"\n" * 5 + b"def")
+
+
+def test_mixed_zip_spacing_summary_and_preserved_files(client):
+    files = {
+        "pkg/one.py": b"def one(): pass\ndef two(): pass\n",
+        "pkg/already.cpp": b"void a() {}\n\n\n\n\n\n\nvoid b() {}\n",
+        "pkg/line.cpp": b"int a() {return 1;}\nint b() {return __LINE__;}\n",
+        "script.sh": b"echo ok\n",
+        "bad.py": b"def f(: pass\n",
+        "readme.txt": b"leave me alone",
+    }
+    result = upload(client, "project.zip", bundle(files.items()), block_spacing=6, include_manifest=True, formatting=False)
+    size = int(result.headers["x-manifest-bytes"])
+    assert result.headers["x-blank-lines"] == "6" and not result.headers["x-blank-runs"]
+    assert result.headers["x-changed-files"] == result.headers["x-skipped-files"] == "1"
+    rows = json.loads(result.content[:size])
+    assert rows[0] == {"path": "pkg/one.py", "rules": {}, "status": "changed", "blank_lines": 6}
+    assert rows[1] == {"path": "pkg/already.cpp", "rules": {}, "status": "unchanged"}
+    assert rows[2]["blank_skip"] == "line_sensitive" and rows[3]["blank_skip"] == "unsupported"
+    assert rows[4]["status"] == "syntax" and len(rows) == 5
+    with zipfile.ZipFile(io.BytesIO(result.content[size:])) as archive:
+        assert set(archive.namelist()) == set(files)
+        for path, before in files.items():
+            assert archive.read(path) == (before.replace(b"\ndef", b"\n" * 7 + b"def") if path.endswith("one.py") else before)

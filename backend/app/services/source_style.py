@@ -494,7 +494,11 @@ def _space_blocks(
     if refactor.line_sensitive(output):
         return output, (), "line_sensitive"
     candidate, runs = block_spacing.separate(
-        root, output, lang, options.block_spacing, options.section_spacing,
+        root,
+        output,
+        lang,
+        options.block_spacing,
+        options.section_spacing,
         _OPAQUE | {"argument_list"} if lang in _C_FAMILY else _OPAQUE,
     )
     if not runs:
@@ -505,9 +509,13 @@ def _space_blocks(
         return output, (), "validation"
     # Changing vertical space may change a token, a literal, or even the
     # association of comments in some grammars. Reject just this last pass.
-    if shape != new_shape or len(current) != len(checked) or any(
-        a.type != b.type or output[a.start_byte : a.end_byte] != candidate[b.start_byte : b.end_byte]
-        for a, b in zip(current, checked, strict=True)
+    if (
+        shape != new_shape
+        or len(current) != len(checked)
+        or any(
+            a.type != b.type or output[a.start_byte : a.end_byte] != candidate[b.start_byte : b.end_byte]
+            for a, b in zip(current, checked, strict=True)
+        )
     ):
         return output, (), "validation"
     return candidate, runs, ""

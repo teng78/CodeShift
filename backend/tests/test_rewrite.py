@@ -512,7 +512,10 @@ def test_zip_prunes_simple_comments_in_each_language(client):
         assert z.read("note.txt").decode() == "// 计算两数之和"
 
 
-@pytest.mark.parametrize("field,value", [("block_spacing", -1), ("block_spacing", 9), ("section_spacing", -1), ("section_spacing", 5)])
+@pytest.mark.parametrize(
+    "field,value",
+    [("block_spacing", -1), ("block_spacing", 9), ("section_spacing", -1), ("section_spacing", 5)],
+)
 def test_rejects_out_of_range_spacing(client, field, value):
     assert upload(client, "a.py", b"x=1", **{field: value}).status_code == 422
 
@@ -538,7 +541,10 @@ def test_spacing_reports_output_offsets_after_deletions(client):
     assert result.headers["x-removed-lines"] == "2,4,7"
     assert json.loads(result.headers["x-refactor-lines"]) == [[3, "inline"], [6, "inline"]]
     assert result.headers["x-blank-runs"] == "3:6"
-    assert result.content == b"def add(a, b):\n    return a + b\n" + b"\n" * 6 + b"def sub(a, b):\n    return a - b\n"
+    assert (
+        result.content
+        == b"def add(a, b):\n    return a + b\n" + b"\n" * 6 + b"def sub(a, b):\n    return a - b\n"
+    )
 
 
 def test_spacing_limits_preview_metadata_not_download(client):
@@ -558,7 +564,9 @@ def test_mixed_zip_spacing_summary_and_preserved_files(client):
         "bad.py": b"def f(: pass\n",
         "readme.txt": b"leave me alone",
     }
-    result = upload(client, "project.zip", bundle(files.items()), block_spacing=6, include_manifest=True, formatting=False)
+    result = upload(
+        client, "project.zip", bundle(files.items()), block_spacing=6, include_manifest=True, formatting=False
+    )
     size = int(result.headers["x-manifest-bytes"])
     assert result.headers["x-blank-lines"] == "6" and not result.headers["x-blank-runs"]
     assert result.headers["x-changed-files"] == result.headers["x-skipped-files"] == "1"
@@ -570,4 +578,6 @@ def test_mixed_zip_spacing_summary_and_preserved_files(client):
     with zipfile.ZipFile(io.BytesIO(result.content[size:])) as archive:
         assert set(archive.namelist()) == set(files)
         for path, before in files.items():
-            assert archive.read(path) == (before.replace(b"\ndef", b"\n" * 7 + b"def") if path.endswith("one.py") else before)
+            assert archive.read(path) == (
+                before.replace(b"\ndef", b"\n" * 7 + b"def") if path.endswith("one.py") else before
+            )

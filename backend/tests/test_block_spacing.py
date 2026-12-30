@@ -12,6 +12,7 @@ from app.services.source_languages import BY_KEY
 from app.services.source_style import Options, style_source
 
 GAPS = Options(naming=False, formatting=False, comment_mode="keep", block_spacing=4, section_spacing=1)
+AUTO = replace(GAPS, block_spacing="auto", section_spacing=0)
 # Each fixture contains a file prefix, then two independently meaningful units.
 UNITS = {
     "dart": ("", "int f() { return 1; }", "int g() { return 2; }"),
@@ -259,3 +260,84 @@ def test_dart_annotation_signature_and_body_stay_intact():
 def test_does_not_split_non_function_assignments_in_r():
     original = b"x <- 1\ny <- x + 2\nz <- 10\n"
     assert style_source(original, ".r", GAPS).data == original
+
+
+@pytest.mark.parametrize("language", UNITS)
+def test_auto_separates_independent_units_once_in_each_supported_language(language):
+    prefix, left, right = UNITS[language]
+    ext = BY_KEY[language].extensions[0]
+    src = (prefix + left + "\n" + right + "\n").encode()
+    result = style_source(src, ext, AUTO)
+    assert len(result.blank_runs) == 1
+    start, count = result.blank_runs[0]
+    assert count in (4, 5) and start == (prefix + left).count("\n") + 2
+    assert result.data == (prefix + left + "\n" * (count + 1) + right + "\n").encode()
+    repeat = style_source(result.data, ext, AUTO)
+    assert repeat.data == result.data and not repeat.blank_runs
+
+
+def test_auto_separates_function_groups_and_entry_not_each_helper():
+    groups = [
+        "\n".join(f"def {stem}_{i}(): return {i}" for i in range(3))
+        for stem in ("read", "parse", "fit", "plot", "save")
+    ]
+    entry = "# Application entry\n@trace\ndef main():\n    run()"
+    source = "\n".join([*groups, entry]).encode()
+    result = style_source(source, ".py", AUTO)
+    assert result.data == (("\n" * 5).join(groups) + "\n" * 6 + entry).encode()
+    assert [n for _, n in result.blank_runs] == [4, 4, 4, 4, 5]
+    assert not style_source(result.data, ".py", AUTO).blank_runs
+
+
+def test_auto_spreads_choices_over_a_long_file_without_creeping_on_repeated_edits():
+    source = "".join(f"def f{i}(): return {i}\n" for i in range(60)).encode()
+    result = style_source(source, ".py", AUTO)
+    expected = source
+    for index in [10, 20, 30, 40, 50]:
+        expected = expected.replace(f"def f{index}(".encode(), b"\n" * 4 + f"def f{index}(".encode())
+    assert result.data == expected and len(result.blank_runs) == 5
+    assert style_source(expected, ".py", AUTO).data == expected
+
+
+def test_auto_counts_existing_large_boundaries_and_leaves_larger_gaps():
+    source = b"".join(
+        (b"\r\n" * n + f"void f{i}() {{}}\r\n".encode())
+        for i, n in enumerate([0, 0, 4, 0, 5, 0, 7, 0, 9, 0, 0, 0])
+    )
+    before_main = b"\r\n\r\n"
+    main = b"int main() {return 0;}\r\n"
+    result = style_source(source + before_main + main, ".cpp", AUTO)
+    assert result.data == source + b"\r\n" * 5 + main
+    assert [n for _, n in result.blank_runs] == [3]
+    assert style_source(result.data, ".cpp", AUTO).data == result.data
+
+
+def test_auto_limits_one_budget_across_classes_and_methods():
+    source = "".join(
+        f"class Class{i}:\n    def get(self): return {i}\n    def show(self): return self.get()\n"
+        for i in range(6)
+    ).encode()
+    result = style_source(source, ".py", AUTO)
+    assert result.data == source.replace(b"\nclass", b"\n" * 6 + b"class")
+    assert len(result.blank_runs) == 5
+
+
+def test_auto_keeps_loops_branches_plain_comments_and_ordinary_paragraphs_close():
+    original = b"def work(xs):\n    total = 0\n\n    # Iterate\n    for n in xs:\n        total += n\n        # 2. intermediate result\n        show(n)\n    if total:\n        log(total)\n    return total\n"
+    result = style_source(original, ".py", replace(AUTO, section_spacing=4))
+    assert result.data == original and not result.blank_runs and not result.reason
+
+
+def test_auto_falls_back_to_explicit_section_titles_in_single_script():
+    groups = ["# 1. Read\nx = read()", "# 2. Compute\ny = process(x)", "# 3. Report\nwrite(y)"]
+    result = style_source("\n".join(groups).encode(), ".py", AUTO)
+    assert result.data == ("\n" * 5).join(groups).encode()
+
+
+def test_auto_distinguishes_main_guard_and_protects_line_sensitive_sources():
+    source = b"def work():\n    return 42\nif __name__ == '__main__':\n    print(work())\n"
+    result = style_source(source, ".py", AUTO)
+    assert result.blank_runs == ((3, 5),)
+    sensitive = b"int a(){return __LINE__;}\nint b(){return 2;}"
+    skipped = style_source(sensitive, ".cpp", AUTO)
+    assert skipped.blank_skip == "line_sensitive" and skipped.data == sensitive

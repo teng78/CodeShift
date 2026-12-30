@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+import re
+from enum import IntEnum
+from typing import Literal, NamedTuple
 
 from tree_sitter import Node
 
@@ -17,8 +19,25 @@ LANGUAGES = frozenset(
 )
 MAX_BLOCK_LINES = 8
 MAX_SECTION_LINES = 4
+MAX_AUTO_GAPS = 5
 Runs = tuple[tuple[int, int], ...]
 Kind = Literal["definition", "control", "assign", "other", "barrier"]
+
+
+class _Priority(IntEnum):
+    HEADING = 0
+    HELPER = 1
+    MEMBER = 2
+    FUNCTION = 3
+    MODULE = 4
+    ENTRY = 5
+
+
+class _Gap(NamedTuple):
+    line: int
+    target: int
+    priority: _Priority = _Priority.HEADING
+
 
 _SCOPES = frozenset(
     "block compound_statement class_body class_block declaration_list field_declaration_list "
@@ -74,6 +93,19 @@ _PREFIXES = COMMENT_NODES | {
     "annotation",
     "attribute_instance",
 }
+_MAJOR = frozenset(
+    "class_definition class_declaration abstract_class_declaration class_specifier struct_specifier "
+    "namespace_definition namespace_declaration interface_declaration record_declaration struct_declaration "
+    "module_declaration module struct_item impl_item trait_item mod_item trait_declaration object_definition "
+    "trait_definition design_unit contract_declaration library_declaration service".split()
+)
+_MAIN_GUARD = re.compile(rb"""if\s*\(?\s*__name__\s*==\s*['"]__main__['"]""")
+_NAME_GROUP = re.compile(rb"_?([a-zA-Z][a-z0-9]+)(?=_|[A-Z])")
+_HEADING = re.compile(
+    rb"^(?:#{1,4}|//+|/\*+|--+|%+)\s*(?:[-=*_#]{3,}|\d+[.)]|(?:step|part|phase)\s+\d+)"
+    + r"|^(?:#{1,4}|//+|/\*+|--+|%+)\s*(?:第[一二三四五六七八九十\d]+部分|模块[一二三四五六七八九十\d])".encode(),
+    re.I,
+)
 
 
 def _declaration(node: Node) -> Node:
@@ -93,6 +125,64 @@ def _same_binding(left: Node, right: Node, data: bytes) -> bool:
         and second
         and data[first.start_byte : first.end_byte] == data[second.start_byte : second.end_byte]
     )
+
+
+def _name(node: Node, data: bytes) -> bytes:
+    node = _declaration(node)
+    if node.type in {"lexical_declaration", "variable_declaration"}:
+        node = node.named_child(0) or node
+    # C/C++ put the identifier inside one or more nested declarators.
+    while declarator := node.child_by_field_name("declarator"):
+        node = declarator
+    name = node.child_by_field_name("name") or node
+    return data[name.start_byte : min(name.end_byte, name.start_byte + 96)]
+
+
+def _module_gap(left: Node, right: Node, data: bytes, top_level: bool, line: int) -> _Gap:
+    """Give entry points and type/module boundaries precedence over helper functions."""
+    name = _name(right, data)
+    if name in {b"main", b"Main"} or _MAIN_GUARD.match(name):
+        return _Gap(line, 5, _Priority.ENTRY)
+    if _declaration(right).type in _MAJOR or _declaration(left).type in _MAJOR:
+        return _Gap(line, 5, _Priority.MODULE)
+    group = _NAME_GROUP.match(name)
+    if group and (prior := _NAME_GROUP.match(_name(left, data))) and group[1] == prior[1]:
+        return _Gap(line, 4, _Priority.HELPER)
+    return _Gap(line, 4, _Priority.FUNCTION if top_level else _Priority.MEMBER)
+
+
+def _choose(data: bytes, candidates: dict[int, _Gap]) -> list[int]:
+    """Reserve existing breaks, then spread equal-priority choices across the file."""
+    offsets = sorted(candidates)
+    if not offsets:
+        return []
+    # Explicit section headings are a fallback for a script or a single large function.
+    definitions = [pos for pos in offsets if candidates[pos].priority != _Priority.HEADING]
+    offsets = definitions or offsets
+    limit = min(len(offsets), MAX_AUTO_GAPS)
+    if definitions and sum(candidates[pos].priority > _Priority.HELPER for pos in offsets) < limit:
+        # Don't split a family of related helpers just to reach five gaps.
+        limit = min(limit, 4)
+    taken = [i for i, pos in enumerate(offsets) if not _missing(data, pos, 4)]
+    if len(taken) >= limit:
+        return []
+    # Divide the sequence of definitions, not the physical line count. Each
+    # preferred or existing boundary claims the closest remaining slot.
+    slots = [k * (len(offsets) + 1) / (limit + 1) - 1 for k in range(1, limit + 1)]
+
+    def nearest(i: int) -> float:
+        return min(slots, key=lambda slot: abs(i - slot))
+
+    for i in taken:
+        slots.remove(nearest(i))
+    remaining = set(range(len(offsets))).difference(taken)
+    chosen: list[int] = []
+    while slots:
+        best = max(remaining, key=lambda i: (candidates[offsets[i]].priority, -abs(i - nearest(i)), -i))
+        chosen.append(offsets[best])
+        remaining.remove(best)
+        slots.remove(nearest(best))
+    return sorted(chosen)
 
 
 def _kind(node: Node, lang: str) -> Kind:
@@ -155,12 +245,12 @@ def _missing(data: bytes, offset: int, target: int) -> int:
 
 
 def separate(
-    root: Node, data: bytes, lang: str, blocks: int, sections: int, opaque: set[str]
+    root: Node, data: bytes, lang: str, blocks: int | Literal["auto"], sections: int, opaque: set[str]
 ) -> tuple[bytes, Runs]:
     """Return a new buffer and (first inserted output line, count) for every changed gap."""
-    if not 0 <= blocks <= MAX_BLOCK_LINES or not 0 <= sections <= MAX_SECTION_LINES:
+    if (blocks != "auto" and not 0 <= blocks <= MAX_BLOCK_LINES) or not 0 <= sections <= MAX_SECTION_LINES:
         raise ValueError("Invalid spacing")
-    points: dict[int, tuple[int, int]] = {}
+    candidates: dict[int, _Gap] = {}
     stack = [root]
     while stack:
         scope = stack.pop()
@@ -207,46 +297,62 @@ def separate(
                 if modifier and modifier.type == "pub":
                     anchor = modifier
             offset = anchor.start_byte - anchor.start_point.column
-            target = 0
-            if previous is not None and "barrier" not in (before, kind):
-                if "definition" in (before, kind):
-                    target = blocks
-                    if (
-                        before == kind
-                        and lang in {"py", "javascript", "typescript", "tsx"}
-                        and _same_binding(previous, node, data)
-                    ):
-                        target = 0
-                elif "control" in (before, kind) or (before == "assign") != (kind == "assign"):
-                    target = sections
-                elif prefix and prefix.type in COMMENT_NODES and scope.type != "module_declaration":
-                    target = sections
-                elif (
-                    sections > 1
-                    and anchor.start_point.row > previous.end_point.row + 1
-                    and not _missing(data, offset, 1)
-                ):
-                    # Preserve the author's grouping of straight-line code.
-                    target = sections
-            if (
-                target
-                and previous is not None
-                and previous.end_byte <= offset
-                and offset > 0
-                and data[offset - 1] == 10
-                and not data[offset : anchor.start_byte].strip(b" \t")
-            ):
-                add = _missing(data, offset, target)
-                if add:
-                    points[offset] = (anchor.start_point.row + 1, add)
+            left, left_kind, attached = previous, before, prefix
             previous, before, prefix = node, kind, None
-    if not points:
+            if (
+                left is None
+                or "barrier" in (left_kind, kind)
+                or left.end_byte > offset
+                or offset <= 0
+                or data[offset - 1] != 10
+                or data[offset : anchor.start_byte].strip(b" \t")
+            ):
+                continue
+            line = anchor.start_point.row + 1
+            if "definition" in (left_kind, kind):
+                if (
+                    left_kind == kind
+                    and lang in {"py", "javascript", "typescript", "tsx"}
+                    and _same_binding(left, node, data)
+                ):
+                    continue
+                if blocks == "auto":
+                    candidates[offset] = _module_gap(left, node, data, scope == root, line)
+                elif blocks:
+                    candidates[offset] = _Gap(line, blocks)
+            elif blocks == "auto":
+                if (
+                    attached
+                    and attached.type in COMMENT_NODES
+                    and (scope == root or (scope.parent and scope.parent.type in _DEFINITIONS))
+                    and _HEADING.match(
+                        data[attached.start_byte : min(attached.end_byte, attached.start_byte + 120)]
+                    )
+                ):
+                    candidates[offset] = _Gap(line, 4)
+            elif sections and (
+                "control" in (left_kind, kind)
+                or (left_kind == "assign") != (kind == "assign")
+                or (attached and attached.type in COMMENT_NODES and scope.type != "module_declaration")
+                or (
+                    sections > 1
+                    and anchor.start_point.row > left.end_point.row + 1
+                    and not _missing(data, offset, 1)
+                )
+            ):
+                candidates[offset] = _Gap(line, sections)
+    offsets = _choose(data, candidates) if blocks == "auto" else sorted(candidates)
+    if not offsets:
         return data, ()
 
     output = bytearray()
     start = shift = 0
     runs = []
-    for offset, (line, count) in sorted(points.items()):
+    for offset in offsets:
+        line, target, _ = candidates[offset]
+        count = _missing(data, offset, target)
+        if not count:
+            continue
         output.extend(data[start:offset])
         newline = b"\r\n" if data[offset - 2 : offset] == b"\r\n" else b"\n"
         output.extend(newline * count)

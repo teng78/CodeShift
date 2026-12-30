@@ -175,7 +175,6 @@ it('按扩展名查找语言并直接使用示例', async () => {
 
 it('按当前语言限制设置，更换 ZIP 后恢复原有选项', async () => {
   const input = await mount(async request => success(request))
-  await userEvent.click(screen.getByRole('switch', { name: '分块留白' }))
   fireEvent.drop(screen.getByRole('button', { name: /点击上传/ }), { dataTransfer: { files: [new File(['# Step 1: test'], 'Makefile')] } })
   expect(screen.getByText('Makefile')).toBeVisible()
   for (const control of screen.getAllByRole('switch')) {
@@ -275,45 +274,42 @@ it('ZIP 清单可按文件名、状态筛选，下载内容不含清单', async 
   expect((vi.mocked(URL.createObjectURL).mock.calls.at(-1)?.[0] as Blob).size).toBe(3)
 })
 
-it('分块留白按需提交，可独立于排版和改写强度使用，调整或重置会清除旧结果', async () => {
+it('默认自动分块，无需输入行数，可单独关闭并通过重置恢复', async () => {
   const post = vi.fn(async (request: RequestInit) => {
     const response = success(request)
-    response.headers.set('X-Blank-Lines', '6')
-    response.headers.set('X-Blank-Runs', '2:6')
+    response.headers.set('X-Blank-Lines', '4')
+    response.headers.set('X-Blank-Runs', '2:4')
     return response
   })
   const input = await mount(post)
   await userEvent.upload(input, new File(['def a(): pass\ndef b(): pass'], 'pair.py'))
   const toggle = screen.getByRole('switch', { name: '分块留白' })
-  expect(toggle).not.toBeChecked()
+  expect(toggle).toBeChecked()
+  expect(screen.getByText('每处 4–5 行，每份最多 5 处')).toBeVisible()
   expect(screen.queryByLabelText('模块间空行')).toBeNull()
+  expect(screen.queryByLabelText('逻辑块间空行')).toBeNull()
   await userEvent.click(screen.getByRole('switch', { name: '整理代码排版' }))
   await userEvent.click(screen.getByRole('radio', { name: '轻度' }))
-  await userEvent.click(toggle)
-  const outer = screen.getByLabelText('模块间空行')
-  const inner = screen.getByLabelText('逻辑块间空行')
-  expect(outer).toHaveValue('4')
-  expect(inner).toHaveValue('1')
-  await userEvent.selectOptions(outer, '6')
-  await userEvent.selectOptions(inner, '0')
   await userEvent.click(screen.getByRole('button', { name: '开始处理' }))
-  expect(await screen.findByText('分块留白新增 6 个空行')).toBeVisible()
+  expect(await screen.findByText('分块留白 1 处，新增 4 个空行')).toBeVisible()
   const fields = post.mock.calls[0][0].body as FormData
-  expect(fields.get('block_spacing')).toBe('6')
-  expect(fields.get('section_spacing')).toBe('0')
+  expect(fields.get('block_spacing')).toBe('auto')
+  expect(fields.has('section_spacing')).toBe(false)
   expect(fields.get('formatting')).toBe('false')
   expect(fields.has('separate_blocks')).toBe(false)
-  await userEvent.selectOptions(outer, '8')
+  await userEvent.click(toggle)
   expect(screen.queryByText('下载文件')).toBeNull()
-  await userEvent.click(screen.getByRole('button', { name: '重置' }))
   expect(toggle).not.toBeChecked()
-  expect(screen.queryByLabelText('逻辑块间空行')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: '开始处理' }))
+  expect((post.mock.calls[1][0].body as FormData).has('block_spacing')).toBe(false)
+  await userEvent.click(screen.getByRole('button', { name: '重置' }))
+  expect(toggle).toBeChecked()
+  expect(screen.queryByText('下载文件')).toBeNull()
 })
 
 it('留白开启后切换到不支持的语言，取消发送间距参数', async () => {
   const post = vi.fn(async (request: RequestInit) => success(request))
   const input = await mount(post)
-  await userEvent.click(screen.getByRole('switch', { name: '分块留白' }))
   await userEvent.upload(input, new File(['echo ok'], 'run.sh'))
   expect(screen.getByRole('switch', { name: '分块留白' })).toBeDisabled()
   await userEvent.click(screen.getByRole('button', { name: '开始处理' }))
@@ -324,7 +320,7 @@ it('留白开启后切换到不支持的语言，取消发送间距参数', asyn
 
 it('ZIP 明细区分结构规则、补空行数量和跳过留白的原因', async () => {
   const input = await mount(async request => {
-    expect((request.body as FormData).get('section_spacing')).toBe('1')
+    expect((request.body as FormData).get('block_spacing')).toBe('auto')
     const prefix = JSON.stringify([
       { path: 'a.py', status: 'changed', rules: { inline: 1 }, blank_lines: 4 },
       { path: 'b.cpp', status: 'unchanged', rules: {}, blank_skip: 'line_sensitive' },
@@ -335,7 +331,6 @@ it('ZIP 明细区分结构规则、补空行数量和跳过留白的原因', asy
     } })
   })
   await userEvent.upload(input, new File(['zip'], 'codes.zip'))
-  await userEvent.click(screen.getByRole('switch', { name: '分块留白' }))
   await userEvent.click(screen.getByRole('button', { name: '开始处理' }))
   await userEvent.click(await screen.findByText('查看明细'))
   expect(screen.getByText('直接返回表达式 × 1 · 分块留白新增 4 个空行')).toBeVisible()
@@ -356,7 +351,6 @@ it('纯留白对比默认折叠，展开时能看到上一行、已有空行和�
   vi.spyOn(response, 'blob').mockResolvedValue(textFile(edited))
   const input = await mount(async () => response)
   await userEvent.upload(input, textFile(before))
-  await userEvent.click(screen.getByRole('switch', { name: '分块留白' }))
   await userEvent.click(screen.getByRole('button', { name: '开始处理' }))
   await userEvent.click(await screen.findByText('查看改动'))
   const dialog = screen.getByRole('dialog')

@@ -26,7 +26,7 @@ class Options:
     comment_mode: Literal["keep", "shorten", "remove"] = "shorten"
     formatting: bool = True
     refactors: frozenset[str] = frozenset()
-    block_spacing: int = 0
+    block_spacing: int | Literal["auto"] = 0
     section_spacing: int = 0
 
 

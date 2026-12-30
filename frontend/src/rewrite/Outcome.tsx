@@ -159,7 +159,8 @@ export default function Outcome({ file, result }: Props) {
       {!archive && result.changed > 0 && <button className="cs-text" type="button" onClick={() => setShow(true)}>查看改动</button>}
       {archive && result.manifest.length > 0 && <button className="cs-text" type="button" onClick={() => setShow(true)}>查看明细</button>}
     </div>
-    {result.blankLines > 0 && <div className="cs-rule-total">分块留白新增 {result.blankLines} 个空行</div>}
+    {result.blankLines > 0 && <div className="cs-rule-total">分块留白{!archive && result.blankRuns.size > 0
+      ? ' ' + result.blankRuns.size + ' 处，' : ''}新增 {result.blankLines} 个空行</div>}
     {result.blankSkip && <div className="cs-rule-total">{skipMessage(result.blankSkip)}</div>}
     {result.blankRequested && !archive && !result.blankLines && !result.blankSkip && !result.reason &&
       <div className="cs-rule-total">间距已足够，或未找到适合分隔的代码块</div>}

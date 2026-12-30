@@ -86,13 +86,15 @@ The [catalog](../backend/app/services/source_languages.py) has 105 groups and 20
 | `strength` | `light`, `standard`, `deep` | `standard` |
 | `naming` | Boolean, ignored for light | `true` |
 | `formatting` | Boolean | `true` |
-| `block_spacing` | Integer from 0 to 8. Minimum blank lines between independent definitions | `0` |
-| `section_spacing` | Integer from 0 to 4. Minimum blank lines at recognized internal section boundaries | `0` |
+| `block_spacing` | `auto` for automatic module spacing, or a fixed minimum of 0–8 blank lines for older clients | `0` |
+| `section_spacing` | Fixed minimum of 0–4 blank lines at internal section boundaries. Ignored when `block_spacing=auto` | `0` |
 | `refactors` | `off`, `all` or a comma-separated list of rule IDs | `off` |
 | `comment_mode` | `keep`, `shorten`, `remove` | `shorten` |
 | `include_manifest` | Boolean, opts into the ZIP manifest format described below | `false` |
 
-Spacing is optional at every strength and independent of `formatting`. Zero leaves that kind of gap alone. The web switch starts off, with 4 and 1 as the initial values when enabled. The service applies spacing after other edits and never shrinks an existing gap. It checks the new parse tree and tokens against the preceding pass. A failed spacing check discards only the newly added lines. Each ZIP manifest item can also include a positive `blank_lines` count or a `blank_skip` reason, independent of its overall file status.
+The web client sends `block_spacing=auto` by default at every strength, independently of `formatting`. Automatic spacing selects at most five module boundaries per file, including existing wide gaps. It aims for four blank lines between function groups and five at type, module or entry-point boundaries. It leaves ordinary loops and branches together. A script with no definition boundaries can use explicit section headings. The older numeric options remain available to API clients and keep their fixed-gap behavior. Omitting both fields disables spacing.
+
+The service applies spacing after other edits and never shrinks an existing gap. It checks the new parse tree and tokens against the preceding pass. A failed spacing check discards only the newly added lines. Each ZIP manifest item can also include a positive `blank_lines` count or a `blank_skip` reason, independent of its overall file status.
 
 The web client enables applicable structural rules by default. API clients opt in. Unknown rule IDs return 422. Each file uses the intersection of the requested IDs, the language catalog and the selected strength.
 

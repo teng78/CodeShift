@@ -581,3 +581,34 @@ def test_mixed_zip_spacing_summary_and_preserved_files(client):
             assert archive.read(path) == (
                 before.replace(b"\ndef", b"\n" * 7 + b"def") if path.endswith("one.py") else before
             )
+
+
+def test_auto_spacing_combines_with_other_edits_and_reports_actual_insertions(client):
+    source = (
+        "def add(a,b):\n    # 计算两数之和\n    t=a+b\n    return t\n\ndef main():\n    print(add(2,3))\n"
+    )
+    response = upload(client, "example.py", source.encode(), refactors="inline", block_spacing="auto")
+    assert response.status_code == 200
+    assert response.headers["x-blank-runs"] == "4:4"
+    assert response.headers["x-blank-lines"] == "4"
+    assert response.headers["x-removed-lines"] == "2,4"
+    assert (
+        response.content
+        == b"def add(a, b):\n    return a + b\n" + b"\n" * 5 + b"def main():\n    print(add(2, 3))\n"
+    )
+    assert upload(client, "a.py", source.encode(), block_spacing="other").status_code == 422
+
+
+def test_auto_spacing_is_per_source_in_zip(client):
+    source = b"".join(f"def f{i}(): return {i}\n".encode() for i in range(30))
+    files = [("one.py", source), ("two.py", source), ("note.txt", b"unchanged")]
+    result = upload(client, "several.zip", bundle(files), block_spacing="auto", include_manifest=True)
+    assert result.status_code == 200
+    size = int(result.headers["x-manifest-bytes"])
+    assert result.headers["x-blank-lines"] == "40"
+    manifest = json.loads(result.content[:size])
+    assert [item["blank_lines"] for item in manifest] == [20, 20]
+    with zipfile.ZipFile(io.BytesIO(result.content[size:])) as archive:
+        assert archive.read("one.py") == archive.read("two.py")
+        assert archive.read("one.py").count(b"\n" * 5) == 5
+        assert archive.read("note.txt") == b"unchanged"

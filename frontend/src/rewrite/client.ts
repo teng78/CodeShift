@@ -31,13 +31,11 @@ export type Options = {
   comment_mode: 'keep' | 'shorten' | 'remove'
   formatting: boolean
   separate_blocks: boolean
-  block_spacing: number
-  section_spacing: number
 }
 
 export const defaults: Options = {
   refactors: 'all', strength: 'standard', naming: true, comment_mode: 'shorten', formatting: true,
-  separate_blocks: false, block_spacing: 4, section_spacing: 1,
+  separate_blocks: true,
 }
 
 export function sizeLabel(bytes: number) {
@@ -101,12 +99,9 @@ export async function submitFile(file: File, options: Options, signal: AbortSign
   const body = new FormData()
   body.set('file', file)
   if (/\.zip$/i.test(file.name)) body.set('include_manifest', 'true')
-  const { separate_blocks, block_spacing, section_spacing, ...base } = options
+  const { separate_blocks, ...base } = options
   for (const [key, value] of Object.entries(base)) body.set(key, String(value))
-  if (separate_blocks) {
-    body.set('block_spacing', String(block_spacing))
-    body.set('section_spacing', String(section_spacing))
-  }
+  if (separate_blocks) body.set('block_spacing', 'auto')
   const response = await fetch('/api/rewrite', { method: 'POST', body, signal })
   if (!response.ok) {
     const detail = await response.json().catch(() => null)

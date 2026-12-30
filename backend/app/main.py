@@ -6,12 +6,13 @@ import tempfile
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from pydantic import Field
 
 from app.config import Settings, get_settings
 from app.database import Base, make_session_factory
@@ -103,7 +104,7 @@ def create_app(
         comments: bool = Form(True),
         structure: bool | None = Form(None),
         formatting: bool | None = Form(None),
-        block_spacing: int = Form(0, ge=0, le=MAX_BLOCK_LINES),
+        block_spacing: Literal["auto"] | Annotated[int, Field(ge=0, le=MAX_BLOCK_LINES)] = Form(0),
         section_spacing: int = Form(0, ge=0, le=MAX_SECTION_LINES),
         refactors: str = Form("off", max_length=150),
         comment_mode: Literal["keep", "shorten", "remove"] | None = Form(None),
